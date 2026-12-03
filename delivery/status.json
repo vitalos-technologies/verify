@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-10",
+  "updated": "2026-12-03",
   "note": "Repository-side status tracker. docs/spec/delivery/tasks.json stays the planning baseline (all planned). Status here is set only from evidence in this repository. 'implemented' = code+tests exist; 'verified' = independent verifier pass recorded; nothing is 'deployed'. Mocks are labelled as mocks.",
   "milestone_gates": {
-    "M00": "not_met: needs founder evidence (interviews, segment, owners, cost cap)",
+    "M00": "not_met: cost cap approved 3 Dec 2026; needs founder evidence (interviews, segment, owners)",
     "M01": "not_met: no supplier selected or contracted; privacy assessment plan not approved",
     "M02": "not_met: AT-01/AT-02 pass incl. OIDC+MFA against a fake IdP; environment baseline (M02-T04) and branch protection need owner/cloud access",
     "M03": "not_met: AT-03/AT-15/AT-23 pass; AT-04 automated portion passes, manual device/screen-reader testing outstanding",
@@ -18,7 +18,7 @@
         "docs/commercial/pilot-intent-letter.md",
         "vv-admin seed-demo (Northstar Recruitment demo tenant)"
       ],
-      "gap": "Owner runs interviews/demos and obtains signed pilot intents; kit and demo environment are ready."
+      "gap": "Approved 3 Dec 2026. Owner sends invitations (drafts in interview-kit \u00a71a), runs interviews/demos and obtains signed pilot intents."
     },
     "M00-T02": {
       "status": "in_progress",
@@ -41,11 +41,12 @@
       "gap": "Owner runs interviews/demos and obtains signed pilot intents; kit and demo environment are ready."
     },
     "M00-T04": {
-      "status": "blocked",
+      "status": "done",
       "evidence": [
-        "docs/commercial/pilot-plan.md"
+        "docs/commercial/pilot-plan.md \u00a75 (owner approval 3 Dec 2026)",
+        "Pulse note 'Owner decision 3 Dec 2026: all Needs-you items approved'"
       ],
-      "reason": "Proposed \u00a3750/month non-labour cap awaits owner approval."
+      "note": "\u00a3750/month non-labour cap approved. A ceiling on owner payments, not an agent budget; only the owner pays."
     },
     "M01-T01": {
       "status": "in_progress",
@@ -53,7 +54,7 @@
         "docs/procurement/supplier-scorecard.md (desk research, 10 Nov 2026)"
       ],
       "recommendation": "Primary Regula (self-hosted in our eu-west-2 account), fallback Innovatrics; Yoti/Stripe only with written changes to terms",
-      "gap": "Supplier answers to RFIs; owner sends the RFIs (docs/procurement/rfi-email-drafts.md)."
+      "gap": "Approved 3 Dec 2026. Owner sends the RFIs (docs/procurement/rfi-email-drafts.md); supplier answers pending."
     },
     "M01-T02": {
       "status": "in_progress",
@@ -82,7 +83,7 @@
         "services/api/uv.lock",
         "CI run 42766356508 success on 81686a7 (spec-pack + api jobs)"
       ],
-      "gap": "Branch protection / required reviews must be enabled by a repo admin."
+      "gap": "main branch created 3 Dec 2026 at bfc7bce; owner sets it as default and enables protection (docs/owner-actions.md \u00a71). Session proxy refuses repository-settings writes."
     },
     "M02-T02": {
       "status": "implemented",
@@ -277,14 +278,14 @@
         "docs/compliance/security-test-brief.md",
         "vv-security-smoke (services/api/src/vv/security_smoke.py)"
       ],
-      "gap": "Independent penetration test against staging (firm, budget, dates)."
+      "gap": "Approved to proceed 3 Dec 2026. Owner requests quote from the recommended firm (Pulse note), books after staging and supplier sandbox exist, and pays. Must finish before any real data."
     },
     "M05-T04": {
       "status": "in_progress",
       "evidence": [
         "docs/compliance/DPIA.md (pre-filled draft)"
       ],
-      "gap": "Owner/adviser completes blanks; each customer completes Part B and signs."
+      "gap": "Approved to proceed 3 Dec 2026. DPIA v0.2 lists the owner blanks in order; owner fills 1-3, engages a privacy adviser; each customer completes Part B and signs."
     }
   },
   "acceptance_scenarios": {
@@ -351,6 +352,14 @@
       "Book a demo links to https://vitalos.co.uk",
       "Sign-in: Google and email magic link (implemented with required authenticator app)",
       "Supplier agreement draft approved as negotiation baseline (not signed; solicitor review required)"
+    ],
+    "2026-12-03": [
+      "\u00a3750/month non-labour pilot cap approved (M00-T04 closed); ceiling on owner payments, not an agent budget",
+      "Branch protection approved: main default, required reviews (M02-T01)",
+      "DPIA and external pen test approved to proceed; owner pays; external assessment before any real data",
+      "Buyer interviews/demos and supplier RFIs approved; owner contacts people; supplier agreement needs solicitor review",
+      "AWS accounts, Google OAuth client and SES sender domain approved; owner sign-ins",
+      "Workforce VERIFY_* secrets and webhook approved; prepared through workforce#403 (workforce#523)"
     ]
   }
 }

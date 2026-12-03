@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document status | **Pre-filled working draft. Not signed. Not legal advice.** Real identity data must not be processed until Part B is completed and signed by each customer, and Part A is reviewed by a qualified privacy adviser. |
-| Version / date | 0.1 / 10 Nov 2026 |
+| Version / date | 0.2 / 3 Dec 2026 (0.1: 10 Nov 2026). 0.2 records the owner decisions of 3 Dec 2026 (AWS eu-west-2 and SES approved; external security test approved to proceed) and adds the blanks checklist below. |
 | Structure | Follows the ICO DPIA template steps (UK GDPR Article 35) |
 | Prepared from | `docs/spec/12_privacy_DPIA_working_draft.md`, `06_data_model.md`, `07_sessions_and_policy.md`, `11_security_threat_model.md` and the built prototype (`services/api`, `apps/web`) at 10 Nov 2026 |
 | Product state | Synthetic-data prototype. The only identity provider is a **mock** (`DummyProvider`, synthetic country `ZZ`). Nothing is deployed. No real personal data has been processed. |
@@ -21,6 +21,25 @@ There are two separate parts. Do not merge them.
 | Part C — Vitalos as controller | Vitalos | Vitalos's own processing (console user accounts, security logs, billing). Short. |
 
 Blanks are written as **[Owner to complete: …]** or **[Customer to complete: …]**. A blank is a launch blocker, not a formality (spec 12 §Controller completion fields).
+
+### Blanks for the owner (3 Dec 2026)
+
+Fill these in order. The first group needs only the owner; the rest wait on another party. Real identity data stays out until all of Part A is filled, a privacy adviser has reviewed it and the external security test is done.
+
+| # | Where | What to enter | Waits on |
+|---|---|---|---|
+| 1 | Header: Vitalos contact | Registered company name, company number, registered address, ICO registration number | Owner only |
+| 2 | §A3 Support access | Countries where Vitalos staff work | Owner only |
+| 3 | §A6 retention rows | Confirm 7 days (raw callback bodies) and 12 months (decision/audit metadata) | Owner only |
+| 4 | §A7 AWS support access | Support-access countries from the AWS data processing terms | Owner, once AWS accounts exist |
+| 5 | Scope: Expected volume | Pilot volume cap once approved (`docs/commercial/pilot-plan.md` §2 proposes 100/month) | Owner decision on pilot volume |
+| 6 | Header: Privacy adviser; §A9, §A11 adviser rows | Adviser name, firm, date engaged; comments | Owner engages an adviser (owner pays) |
+| 7 | §A9 Security tester | Firm, test dates, outcome | External test (owner engages and pays) |
+| 8 | §A3, §A6, §A7 supplier rows; §A9 Supplier | Supplier regions, retention, transfer mechanism | Supplier RFI answers and contract |
+| 9 | §A9 applicants and reviewers | Session dates and outcomes | Interviews and accessibility sessions |
+| 10 | §A11 sign-off; Part C table | Names, dates; Part C lawful bases | Owner after rows 1–9 |
+
+Part B stays blank: each customer (the controller) completes and signs its own.
 
 ---
 
@@ -115,7 +134,7 @@ Help a requesting business establish that an applicant is the genuine holder of 
 | Evidence store | Vitalos | eu-west-2 S3 (design: `infra/terraform/modules/evidence_storage`) | Private bucket, SSE-KMS, TLS-only, no replication, + app-level AES-GCM seal |
 | Database | Vitalos | eu-west-2 RDS PostgreSQL (design: `modules/database`) | Private subnets, encrypted, 35-day backups |
 | Webhook to customer | Vitalos → customer HTTPS endpoint | Customer's choice | HMAC signature; outcome only; SSRF-safe delivery (`webhooks.py`) |
-| Email code | Vitalos → email supplier → applicant | [Owner to complete: email provider and region, e.g. AWS SES eu-west-2] | Code only, no identity data |
+| Email code | Vitalos → email supplier → applicant | AWS SES, eu-west-2 (London): approved 3 Dec 2026; account not yet created | Code only, no identity data |
 | Logs / monitoring | Vitalos | eu-west-2 CloudWatch (design) | Structured allowlist logging; no tokens, codes or evidence (`log.py`, AT-10) |
 | Support access | Vitalos staff | [Owner to complete: staff locations] | Metadata only; no evidence access for platform roles |
 
@@ -172,7 +191,7 @@ Deletion on request: access blocked first; primary evidence deleted; identifiers
 | AWS (core hosting) | UK (eu-west-2) — planned | [Owner to complete] | [Adviser to confirm] | Account not created |
 | Identity supplier | [Owner to complete after RFI] | [Owner to complete after RFI] | [Adviser to confirm: e.g. UK IDTA / Addendum, adequacy] | No supplier selected |
 | AWS Rekognition Face Liveness (if used as a component) | Not offered in London; nearest European region listed is Ireland (S09, checked 10 Nov 2026) | — | [Adviser to confirm] | Not planned unless chosen |
-| Email provider | [Owner to complete] | [Owner to complete] | [Adviser to confirm] | Not chosen |
+| Email provider | AWS SES, UK (eu-west-2) | [Owner to complete: confirm from AWS terms] | [Adviser to confirm] | Approved 3 Dec 2026; account not created |
 
 Desk research (see `docs/procurement/supplier-scorecard.md`) found, for example, that one shortlisted supplier's public notice says data may go to a security centre in India for manual checks. Each answer must be confirmed by the supplier in writing.
 
@@ -204,7 +223,7 @@ Scale: Likelihood — Remote / Possible / Probable. Severity — Minimal / Signi
 | Representative applicants (5, incl. at least one assistive-technology user) | Usability and comprehension sessions — `docs/compliance/accessibility-test-pack.md` §5 | [Owner to complete] | [Owner to complete] |
 | Customer operational reviewers (≥3) | Discovery interviews — `docs/commercial/interview-kit.md` | [Owner to complete] | [Owner to complete] |
 | Privacy adviser | Review of Parts A and B | [Owner to complete] | [Owner to complete] |
-| Security tester | External test — `docs/compliance/security-test-brief.md` | [Owner to complete] | [Owner to complete] |
+| Security tester | External test — `docs/compliance/security-test-brief.md` (approved to proceed 3 Dec 2026; must finish before any real data) | [Owner to complete] | [Owner to complete] |
 | Supplier | RFI answers — `docs/procurement/rfi-email-drafts.md` | [Owner to complete] | [Owner to complete] |
 | ICO prior consultation (Art. 36) | Only if a high residual risk cannot be reduced | [Adviser to advise] | [—] |
 

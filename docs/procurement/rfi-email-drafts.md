@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | **Drafts only. Nothing has been sent.** The owner sends them from their own mailbox after review. |
+| Status | **Approved to send (owner, 3 Dec 2026). Nothing has been sent.** The owner sends them from their own mailbox. Volume figure filled from the approved £750/month cap (`docs/commercial/pilot-plan.md` §1). The supplier agreement still needs a solicitor's review before anyone signs. |
 | From | Temitope Agbola, Founder, Vitalos Technologies — [Owner to complete: email, phone, company number] |
 | Basis | Spec 08 §Request for information; gaps from `docs/procurement/supplier-scorecard.md` |
 | Before sending | Fill blanks; consider asking each supplier for their NDA first; attach nothing confidential; do not mention any prospect by name |
@@ -60,7 +60,7 @@ Founder, Vitalos Technologies — vitalos.co.uk
 
 Hello,
 
-I'm the founder of Vitalos Technologies (UK). We're building Vitalos Verify, a multi-tenant identity-verification service for UK recruitment agencies and contractor platforms, starting with a small, capped pilot (adults only, roughly [Owner to complete: e.g. 100–150] completed verifications a month at first). We'd like to evaluate Regula Document Reader SDK and Face SDK (liveness and face match), **self-hosted in our own AWS account in London (eu-west-2)**, with capture in the applicant's **mobile browser**.
+I'm the founder of Vitalos Technologies (UK). We're building Vitalos Verify, a multi-tenant identity-verification service for UK recruitment agencies and contractor platforms, starting with a small, capped pilot (adults only, roughly 100–150 completed verifications a month at first). We'd like to evaluate Regula Document Reader SDK and Face SDK (liveness and face match), **self-hosted in our own AWS account in London (eu-west-2)**, with capture in the applicant's **mobile browser**.
 
 Specific questions first:
 
@@ -104,7 +104,7 @@ Founder, Vitalos Technologies — vitalos.co.uk
 
 Hello,
 
-I'm the founder of Vitalos Technologies (UK), building Vitalos Verify: identity verification and case management for UK recruitment agencies and contractor platforms. We'd like to evaluate your identity verification toolkit/platform (document, face match, liveness) as an ISV partner, either **self-hosted in our AWS London (eu-west-2) account** or as SaaS if a UK region is available. Capture would be in the applicant's **mobile browser**. We'd start with a small, capped pilot of adults ([Owner to complete: e.g. 100–150] verifications a month).
+I'm the founder of Vitalos Technologies (UK), building Vitalos Verify: identity verification and case management for UK recruitment agencies and contractor platforms. We'd like to evaluate your identity verification toolkit/platform (document, face match, liveness) as an ISV partner, either **self-hosted in our AWS London (eu-west-2) account** or as SaaS if a UK region is available. Capture would be in the applicant's **mobile browser**. We'd start with a small, capped pilot of adults (100–150 verifications a month).
 
 Specific questions first:
 
