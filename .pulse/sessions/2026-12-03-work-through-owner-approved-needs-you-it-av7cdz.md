@@ -7,10 +7,10 @@ surface: cloud
 agent: claude-code
 branch: claude/upbeat-goldberg-os2iiy
 title: Work through owner-approved Needs-you items (3 Dec): spend cap, branch protection, DPIA/pen-test, outreach drafts, AWS/OAuth/SES steps, workforce secrets
-status: active
+status: blocked
 started: 2026-12-03T15:51Z
 updated: 2026-12-03T15:56Z
-prs:
+prs: https://github.com/vitalos-technologies/verify/pull/3 https://github.com/vitalos-technologies/workforce/pull/523
 ---
 
 ## Goal
@@ -35,3 +35,6 @@ Work through owner-approved Needs-you items (3 Dec): spend cap, branch protectio
 - 2026-12-03 15:56Z: DPIA v0.2 with ordered owner blanks; security brief approved to proceed; firm recommendation on Pulse
 - 2026-12-03 15:56Z: Interview invitation drafts added; RFI volume filled; owner sign-in steps for AWS, SES, Google OAuth in docs/owner-actions.md
 - 2026-12-03 15:56Z: Workforce: Verify secret wiring + owner steps in workforce#523 (refs #403); terraform test 10/10
+- 2026-12-03 15:56Z: Opened or updated https://github.com/vitalos-technologies/verify/pull/3
+- 2026-12-03 15:56Z: Opened or updated https://github.com/vitalos-technologies/workforce/pull/523
+- 2026-12-03 15:56Z: Status blocked: Waiting on owner steps in docs/owner-actions.md; PR #3 needs main as default + protection, then review
