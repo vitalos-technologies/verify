@@ -2,12 +2,12 @@
 
 | Field | Value |
 |---|---|
-| Status | **Draft brief for quotation.** No tester engaged. No test has been run. |
+| Status | **Approved to proceed (owner, 3 Dec 2026). Brief ready for quotation.** No tester engaged. No test has been run. The test must finish, with no open critical or high findings, before any real identity data. |
 | Client | Vitalos Technologies — [Owner to complete: legal entity, company number, address] |
 | Product | Vitalos Verify (multi-tenant identity verification web app and API) |
 | Requirement | Spec 11 §Assurance release gate: external application penetration test before general availability, focused on multi-tenancy, evidence access, webhooks and privilege escalation. No unresolved critical or high findings at release. |
-| Preferred supplier type | CREST-accredited penetration testing company (or NCSC CHECK team). Named testers with CREST CRT/CCT-level or equivalent qualifications. [Owner to complete: chosen firm] |
-| Budget | [Owner to complete: approved amount — not part of the monthly running-cost cap] |
+| Preferred supplier type | CREST-accredited penetration testing company (or NCSC CHECK team). Named testers with CREST CRT/CCT-level or equivalent qualifications. Recommended firm and shortlist recorded privately on Pulse (3 Dec 2026). Confirm current CREST membership in the CREST member directory before engaging. |
+| Budget | Owner pays the firm directly. Outside the monthly running-cost cap. Planning estimate recorded privately on Pulse; [Owner to complete: quoted amount] |
 | Window | [Owner to complete: dates] — ideally after staging is deployed and the real supplier sandbox is integrated |
 | Vitalos contact (business hours) | Temitope Agbola — [Owner to complete: phone, email] |
 | Emergency stop contact | [Owner to complete] |

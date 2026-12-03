@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | **PROPOSED — owner to approve.** No partner, contract, supplier or cloud account exists yet. Nothing here authorises spending. |
+| Status | **Cap APPROVED by the owner, 3 Dec 2026** (£750/month non-labour). The cap is a ceiling on what the owner pays, not a budget anyone else may spend: only the owner makes payments, and every charge still needs the owner. The pilot shape (§2) and volume caps remain proposals. No partner, contract, supplier or cloud account exists yet. |
 | Based on | Spec 02 §Budget (illustrative non-labour envelope £500–£1,500/month), spec 16 §Spend controls (50/80/100% alerts, hard stop), spec 17 §Pilot preparation/execution, `docs/spec/delivery/financial_model.csv` |
-| Closes | M00-T04 (approved spending cap) once signed below |
+| Closes | M00-T04 (approved spending cap): closed 3 Dec 2026, see §5 |
 
 ## 1. Proposed monthly spending cap
 
-**Proposed cap: £750 per month non-labour**, for the pilot period.
+**Approved cap: £750 per month non-labour** (owner, 3 Dec 2026), for the pilot period.
 
 Why £750: spec 02 gives £500–£1,500 as an illustrative envelope and warns the low end cannot carry meaningful verification volume. £750 covers a minimal two-environment AWS setup plus a capped pilot volume (~100–150 completed verifications at public benchmark supplier prices), without committing to the high end before any pilot revenue or supplier quote exists.
 
@@ -60,7 +60,7 @@ How it's enforced:
 
 ## 3. Gates before the first real applicant
 
-- [ ] Owner approves this cap (sign below)
+- [x] Owner approves this cap (3 Dec 2026, §5)
 - [ ] Supplier contracted with acceptable DPA, no-training and resale/platform terms (`docs/procurement/`)
 - [ ] AWS accounts, budgets and CloudTrail set up (`docs/infrastructure/aws-setup.md`)
 - [ ] Partner signed pilot agreement and DPA; partner's DPIA Part B signed (`docs/compliance/DPIA.md`)
@@ -92,7 +92,7 @@ Record denominators and sample sizes; small numbers are not proof.
 
 | Item | Decision | Name | Date |
 |---|---|---|---|
-| Monthly non-labour cap (£750 proposed) | [Approve / change to £___] | | |
+| Monthly non-labour cap (£750 proposed) | **Approved: £750/month**, a ceiling on owner payments, not an agent budget | Temitope Agbola | 3 Dec 2026 |
 | Pilot volume cap | [ ] | | |
 | Free or paid pilot | [ ] | | |
 

@@ -5,7 +5,7 @@
 | Who | **Owner only** (Temitope Agbola). Agents must not create accounts, buckets or roles. |
 | Region | **eu-west-2 (London)** for everything except AWS global services |
 | Accounts | management, staging, production (spec 14; ADR-06) |
-| Cost | Creating accounts, the organisation, Identity Center, budgets and a basic CloudTrail organisation trail has little or no direct cost; S3/DynamoDB/KMS for state cost pennies to a few pounds a month. Running the application stack is what costs money — **do not apply `infra/terraform/envs/*` until the monthly cap is approved** (`docs/commercial/pilot-plan.md`). |
+| Cost | Creating accounts, the organisation, Identity Center, budgets and a basic CloudTrail organisation trail has little or no direct cost; S3/DynamoDB/KMS for state cost pennies to a few pounds a month. Running the application stack is what costs money — The £750/month cap was approved on 3 Dec 2026 (`docs/commercial/pilot-plan.md`); it is a ceiling on what the owner pays. **Still do not apply `infra/terraform/envs/*`** until engineering closes the two wiring gaps in §8 (tombstone bucket, task secrets). Sections 1–7 are safe to do now. Only the owner enters payment details. |
 | Unblocks | M02-T04 (environment baseline) |
 | Time | About half a day |
 
