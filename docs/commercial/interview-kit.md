@@ -4,7 +4,7 @@
 |---|---|
 | Purpose | Collect evidence for **M00-T01** (10 buyer/reviewer interviews) and **M00-T02** (freeze the pilot package and segment) — spec 01 §Initial customer and job |
 | Target | 10 interviews: recruitment agencies and contractor/umbrella platforms in the UK. **At least 3 operational reviewers** (people who check IDs day to day), plus buyers (ops directors, compliance leads, founders) |
-| Status | No interviews done. No customers exist. Do not record anyone as a customer or pilot partner on the basis of an interview. |
+| Status | Approved to run (owner, 3 Dec 2026). The owner contacts people; agents only draft. No interviews done. No customers exist. Do not record anyone as a customer or pilot partner on the basis of an interview. |
 | Interviewer | Temitope Agbola |
 | Length | 30–40 minutes, video call |
 
@@ -16,6 +16,34 @@
 - Ask permission before recording. Store notes in [Owner to complete: private location — not the public repo]. Use an interview ID (I-01 … I-10), not names, in any shared summary.
 - Invoices and supplier contracts only if **voluntarily** shared, and only commercial figures.
 - Don't promise prices, dates or features. The price is a **hypothesis**.
+
+## 1a. Invitation drafts (the owner sends)
+
+Send from your own mailbox or LinkedIn. One person at a time; no mailing lists. Fill the brackets.
+
+**Email**
+
+> Subject: 30 minutes on how you check IDs at onboarding?
+>
+> Hi [first name],
+>
+> I'm Temitope, founder of Vitalos Technologies. I'm researching how UK recruitment and contractor businesses check applicants' identity documents, and I'd value 30 minutes of your experience: what you do today, how long it takes and what goes wrong.
+>
+> This is research, not a sales call. I won't ask for any applicant data, and I'll keep your answers anonymous.
+>
+> Would [day] or [day] work? Happy to fit around you.
+>
+> Thanks,
+> Temitope Agbola
+> Founder, Vitalos Technologies · vitalos.co.uk
+
+**LinkedIn (under 300 characters)**
+
+> Hi [first name], I'm researching how UK recruiters check applicant ID at onboarding. Could I borrow 30 minutes of your experience? Research only, no pitch, no applicant data. Thanks, Temitope (Vitalos Technologies)
+
+**Follow-up (once, after 5 working days)**
+
+> Hi [first name], just bringing this back to the top of your inbox. If now isn't a good time, no problem at all.
 
 ## 2. Screening (before booking)
 
