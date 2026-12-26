@@ -15,3 +15,7 @@ evidence/private/
 *.tfstate
 *.tfstate.*
 .terraform/
+
+# the weekly care report's working files
+/care/
+/.cache/

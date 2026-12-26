@@ -1,0 +1,58 @@
+{
+  "about": "The weekly report (scripts/weekly_care.py). `project` is all it knows about this repository; an empty list switches a check off. `looked_at` is what the scans have shown and a person has looked at: `tool:rule:path` and how many; more than that number, or anything not here, is new. When one is fixed, take its line out.",
+  "project": {
+    "workflow": "ci.yml",
+    "not_tests": [],
+    "kinds": [["full", ["api", "web-e2e", "verify-client"]]],
+    "quick": {"kind": "full", "minutes": 5},
+    "code": ["apps", "packages", "services", "scripts", "infra"],
+    "python": ["services/api", "scripts", "infra"],
+    "unused": {
+      "look_in": ["services/api/src"],
+      "callers": ["services/api/tests"]
+    },
+    "commands": {
+      "security": [
+        ["Node packages: the web app", "npm --prefix apps/web audit --audit-level=high"],
+        ["Node packages: the client", "npm --prefix packages/verify-client audit --audit-level=high"],
+        ["Python packages", "set -o pipefail; uv export -q --frozen --no-dev --no-emit-project --project services/api | uvx -q pip-audit@2.9.0 -r /dev/stdin --disable-pip --progress-spinner off"]
+      ],
+      "dead-code": [
+        ["Unused files and packages: the web app", "npm --prefix apps/web ci --ignore-scripts > /dev/null && npx --yes knip@5 --no-progress --directory apps/web --include files,dependencies"]
+      ]
+    },
+    "site": "",
+    "cookies": {},
+    "main_content_seconds": 2.0,
+    "pages": [],
+    "runbook": ".claude/skills/weekly-care/SKILL.md"
+  },
+  "rules_not_used": {},
+  "looked_at": [
+    {
+      "on": "26 Dec 2026",
+      "why": "The checkout keeps the job's own short-lived, read-only token in the working copy. No job uploads anything, so it goes nowhere.",
+      "found": {"zizmor:artipacked:ci.yml": 5}
+    },
+    {
+      "on": "26 Dec 2026",
+      "why": "Set-up actions of Astral and HashiCorp named by a version tag, not a fixed commit. Their jobs have a read-only token and no secret. Pin them when ci.yml is next changed.",
+      "found": {"zizmor:unpinned-uses:ci.yml": 3}
+    },
+    {
+      "on": "26 Dec 2026",
+      "why": "The rule asks for a key of our own. Encryption with the AWS-managed key is on, and the table holds nothing but Terraform's lock IDs.",
+      "found": {"semgrep:aws-dynamodb-table-unencrypted:infra/terraform/bootstrap/main.tf": 1}
+    },
+    {
+      "on": "26 Dec 2026",
+      "why": "Started by name: the four commands under [project.scripts] in services/api/pyproject.toml.",
+      "found": {
+        "vulture:main:services/api/src/vv/admin.py": 1,
+        "vulture:main:services/api/src/vv/api/app.py": 1,
+        "vulture:main:services/api/src/vv/security_smoke.py": 1,
+        "vulture:main:services/api/src/vv/worker.py": 1
+      }
+    }
+  ]
+}
