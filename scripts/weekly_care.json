@@ -15,7 +15,7 @@
       "security": [
         ["Node packages: the web app", "npm --prefix apps/web audit --audit-level=high"],
         ["Node packages: the client", "npm --prefix packages/verify-client audit --audit-level=high"],
-        ["Python packages", "uv export -q --frozen --no-dev --no-emit-project --project services/api | uvx -q pip-audit@2.9.0 -r /dev/stdin --disable-pip --progress-spinner off"]
+        ["Python packages", "set -o pipefail; uv export -q --frozen --no-dev --no-emit-project --project services/api | uvx -q pip-audit@2.9.0 -r /dev/stdin --disable-pip --progress-spinner off"]
       ],
       "dead-code": [
         ["Unused files and packages: the web app", "npm --prefix apps/web ci --ignore-scripts > /dev/null && npx --yes knip@5 --no-progress --directory apps/web --include files,dependencies"]

@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 60
     permissions: { contents: read, actions: read, issues: write }
     env:
+      UV_PYTHON: "3.13"  # the scanners' version: Semgrep 1.140 does not install on 3.14, which GitHub's machines have
       DAYS: ${{ inputs.days || '7' }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -71,8 +72,10 @@ jobs:
         run: |
           corepack enable --install-directory "$RUNNER_TEMP" pnpm 2>/dev/null || npm install --prefix "$RUNNER_TEMP/pnpm" -g pnpm@9.15.9 >/dev/null
           # This repository is public, and so are its issues and logs: they get the counts, never the findings.
-          PATH="$RUNNER_TEMP:$RUNNER_TEMP/pnpm/bin:$PATH" python3 scripts/weekly_care.py security > /dev/null 2>&1 ||
-            { echo "::error::the security check did not finish: run it on your own machine to see why"; exit 1; }
+          PATH="$RUNNER_TEMP:$RUNNER_TEMP/pnpm/bin:$PATH" python3 scripts/weekly_care.py security > /dev/null 2> "$RUNNER_TEMP/why" ||
+            { # the kind of failure, never what a scanner had printed
+              grep -oE '^.{0,80} exited [0-9]+|^[A-Za-z_.]+(Error|Exception)' "$RUNNER_TEMP/why" | tail -2
+              echo "::error::the security check did not finish: run it on your own machine to see why"; exit 1; }
           python3 - <<'EOF'
           import json, pathlib
           f = pathlib.Path("care/security.json")

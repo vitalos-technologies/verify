@@ -75,8 +75,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { ref: "${{ github.event.pull_request.head.sha }}", fetch-depth: 0, persist-credentials: false }
 
-      - name: The reviewer's own files, from the default branch when this one is older than they are
-        run: for f in scripts/claude_review.py REVIEW.md; do [ -f "$f" ] || git checkout -q "origin/$DEFAULT_BRANCH" -- "$f"; done
+      # A change is judged by the rules and the checker already on the default branch, so it cannot relax them for itself. Its
+      # own copies count only while the default branch has none (the pull request that brings them).
+      - name: The reviewer's own files, from the default branch
+        run: |
+          for f in scripts/claude_review.py REVIEW.md; do
+            if git cat-file -e "origin/$DEFAULT_BRANCH:$f" 2>/dev/null; then git checkout -q "origin/$DEFAULT_BRANCH" -- "$f"; fi
+          done
 
       - name: The branches merged into this one
         run: python3 scripts/claude_review.py heads > "$RUNNER_TEMP/merged.txt" && cat "$RUNNER_TEMP/merged.txt"
@@ -167,8 +172,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { ref: "${{ github.event.pull_request.head.sha }}", fetch-depth: 0, persist-credentials: false }
 
-      - name: The reviewer's own files, from the default branch when this one is older than they are
-        run: for f in scripts/claude_review.py REVIEW.md; do [ -f "$f" ] || git checkout -q "origin/$DEFAULT_BRANCH" -- "$f"; done
+      # A change is judged by the rules and the checker already on the default branch, so it cannot relax them for itself. Its
+      # own copies count only while the default branch has none (the pull request that brings them).
+      - name: The reviewer's own files, from the default branch
+        run: |
+          for f in scripts/claude_review.py REVIEW.md; do
+            if git cat-file -e "origin/$DEFAULT_BRANCH:$f" 2>/dev/null; then git checkout -q "origin/$DEFAULT_BRANCH" -- "$f"; fi
+          done
 
       # Claude gets no shell (prompt injection could otherwise echo the token into a comment): its part of the change is
       # written out here, and its summary goes to a file that the last job posts with the workflow's own token.
@@ -248,7 +258,15 @@ jobs:
           else echo "working copy is not sparse"; fi
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { fetch-depth: 1, persist-credentials: false }
+        with: { fetch-depth: 0, persist-credentials: false }
+
+      # A change is judged by the rules and the checker already on the default branch, so it cannot relax them for itself. Its
+      # own copies count only while the default branch has none (the pull request that brings them).
+      - name: The reviewer's own files, from the default branch
+        run: |
+          for f in scripts/claude_review.py REVIEW.md; do
+            if git cat-file -e "origin/$DEFAULT_BRANCH:$f" 2>/dev/null; then git checkout -q "origin/$DEFAULT_BRANCH" -- "$f"; fi
+          done
 
       # a runner without the GitHub CLI (the GCP box ts-v4) gets a pinned copy in the job's temp dir, no sudo
       - name: GitHub CLI
