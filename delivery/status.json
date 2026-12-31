@@ -55,7 +55,7 @@
         "docs/procurement/supplier-scorecard.md refresh note (31 Dec 2026)"
       ],
       "recommendation": "Refreshed 31 Dec 2026; the 10 Nov ranking is superseded. Detail held privately on Pulse. Owner chooses.",
-      "gap": "Approved 3 Dec 2026. Owner sends the RFIs (docs/procurement/rfi-email-drafts.md); supplier answers pending."
+      "gap": "Decision relayed 31 Dec 2026: no outside supplier for now. No supplier contacted."
     },
     "M01-T02": {
       "status": "in_progress",
@@ -231,13 +231,17 @@
         "services/api/src/vv/review.py",
         "services/api/tests/test_at08_review_leases.py",
         "apps/web/app/app (console: list, review queue, case page with claim/decide/second review/appeal)",
-        "apps/web/e2e/console.spec.ts (axe + claim/decide)"
+        "apps/web/e2e/console.spec.ts (axe + claim/decide)",
+        "services/api/src/vv/by_hand.py",
+        "services/api/tests/test_by_hand.py",
+        "apps/web/e2e/console-by-hand.spec.ts"
       ],
       "done": [
         "review queue by age",
         "15-min claim leases + lock_version",
         "second different reviewer for alternative-method approvals (console)",
-        "appeals: conflict-of-interest routing, ack/resolve due dates, evidence hold, appended decision revision + event"
+        "appeals: conflict-of-interest routing, ack/resolve due dates, evidence hold, appended decision revision + event",
+        "check by hand: photos, five answers by one reviewer, off outside development (IMP-32 to IMP-35)"
       ],
       "gap": "API-key decisions do not enforce second review. Evidence masking/reveal not built (no evidence objects stored yet). Console sign-in is dev-only until OIDC/MFA."
     },

@@ -84,7 +84,10 @@ def _registry():
 
 def test_registry_real_entries_default_disabled():
     reg = _registry()
-    assert all(not e.enabled for e in reg.entries if e.provider != "dummy")
+    assert all(not e.enabled for e in reg.entries if e.provider not in ("dummy", "by_hand"))
+    for name in ("dummy", "by_hand"):  # synthetic documents, development only
+        assert set(reg.providers[name]["allowed_environments"]) == {"development", "test", "ci"}
+        assert all(e.country == "ZZ" for e in reg.entries if e.provider == name)
     assert all(e.country == "ZZ" for e in reg.entries if e.enabled)
 
 

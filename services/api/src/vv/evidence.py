@@ -104,7 +104,8 @@ def _aad(tenant_id: str, evidence_id: str) -> bytes:
 
 def store(conn, store_: LocalSealedStore, *, tenant_id: str, session_id: str, attempt_id: str, kind: str,
           data: bytes, content_type: str) -> str | None:
-    if conn.execute("SELECT 1 FROM evidence WHERE tenant_id = %s AND attempt_id = %s AND kind = %s",
+    if conn.execute("SELECT 1 FROM evidence WHERE tenant_id = %s AND attempt_id = %s AND kind = %s "
+                    "AND deleted_at IS NULL",
                     (tenant_id, attempt_id, kind)).fetchone():
         return None  # idempotent across duplicate provider events
     evidence_id = new_id("evd")
@@ -124,6 +125,9 @@ def list_for_session(conn, tenant_id: str, session_id: str) -> list[dict]:
             for r in conn.execute(
                 "SELECT e.*, s.evidence_access_blocked_at IS NOT NULL AS blocked FROM evidence e JOIN sessions s "
                 "ON s.tenant_id = e.tenant_id AND s.id = e.session_id WHERE e.tenant_id = %s AND e.session_id = %s "
+                # A photo that the applicant took again before sending was never part of the case.
+                "AND NOT (e.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM evidence n WHERE n.tenant_id = "
+                "e.tenant_id AND n.attempt_id = e.attempt_id AND n.kind = e.kind AND n.created_at > e.created_at)) "
                 "ORDER BY e.created_at", (tenant_id, session_id))]
 
 

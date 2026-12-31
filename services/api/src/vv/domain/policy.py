@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import jsonschema
 
 from vv.config import SERVICE_ROOT
+from vv.domain.by_hand import MACHINE_ONLY, ONLY_BY_HAND, QUESTIONS, is_by_hand
 from vv.domain.expectations import COMPARED, MINIMUM_AGE
 
 ENGINE_VERSION = "policy-engine/1"
@@ -33,7 +34,15 @@ def validate_definition(definition: dict) -> None:
         jsonschema.validate(definition, _schema())
     except jsonschema.ValidationError as exc:
         raise PolicyInvalid(f"policy definition invalid: {exc.message}") from None
-    missing = [c for c in IDENTITY_FLOOR if c not in definition["required_checks"]]
+    required = set(definition["required_checks"])
+    if is_by_hand(definition):
+        # A class of its own: a person answers every question and the engine never approves. It may not claim a
+        # machine check, liveness included. The floor for every other policy is unchanged.
+        if not required >= set(QUESTIONS) or required & set(MACHINE_ONLY):
+            raise PolicyInvalid(f"a check by hand requires exactly the questions: {', '.join(QUESTIONS)}")
+    elif required & set(ONLY_BY_HAND):
+        raise PolicyInvalid("these checks belong to a policy with method by_hand")
+    missing = [] if is_by_hand(definition) else [c for c in IDENTITY_FLOOR if c not in required]
     if missing:
         # Platform security floor: tenants cannot remove identity checks from an identity policy.
         raise PolicyInvalid(f"security floor requires checks: {', '.join(missing)}")
@@ -70,6 +79,11 @@ def evaluate(definition: dict, checks: list[CheckView], *, quality_retries_used:
     def done(outcome: str | None, state: str, reasons: list[str]) -> Evaluation:
         trace.append({"rule": "result", "outcome": outcome, "state": state})
         return Evaluation(outcome, state, sorted(set(reasons)), evidence_ids, trace)
+
+    # Rule: a check by hand. The engine has no opinion; a person decides, whatever the checks say.
+    if is_by_hand(definition):
+        trace.append({"rule": "by_hand"})
+        return done("review_required", "review_required", ["review.by_hand"])
 
     # Rule: technical errors. Never a failed identity check.
     errored = [t for t in required if t in by_type and by_type[t].result == "error"]

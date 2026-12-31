@@ -11,6 +11,10 @@
       "type": "integer",
       "minimum": 1
     },
+    "method": {
+      "const": "by_hand",
+      "description": "Optional. A person answers each required check from photos; no machine result and no liveness. Added in contract 1.3.0."
+    },
     "required_checks": {
       "type": "array",
       "items": {
@@ -22,7 +26,10 @@
           "email",
           "phone",
           "date_of_birth_match",
-          "minimum_age"
+          "minimum_age",
+          "document_looks_genuine",
+          "document_not_expired",
+          "same_face"
         ]
       },
       "minItems": 1,

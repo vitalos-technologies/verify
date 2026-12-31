@@ -24,6 +24,8 @@ DEV_POLICY = {
 
 ADULT_POLICY = json.loads((SERVICE_ROOT / "config/policies/adult_identity.v1.json").read_text())
 
+BY_HAND_POLICY = json.loads((SERVICE_ROOT / "config/policies/adult_identity_by_hand.v1.json").read_text())
+
 
 def owner_conn(dsn: str) -> psycopg.Connection:
     return psycopg.connect(dsn, row_factory=dict_row)
@@ -79,8 +81,9 @@ def seed_dev(dsn: str) -> dict:
         conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tid,))
         service.create_policy_draft(conn, tid, DEV_POLICY)
         service.publish_policy(conn, tid, DEV_POLICY["id"], 1, coverage, settings.session_price_minor)
-        service.create_policy_draft(conn, tid, ADULT_POLICY)
-        service.publish_policy(conn, tid, ADULT_POLICY["id"], 1, coverage, settings.session_price_minor)
+        for policy in (ADULT_POLICY, BY_HAND_POLICY):
+            service.create_policy_draft(conn, tid, policy)
+            service.publish_policy(conn, tid, policy["id"], 1, coverage, settings.session_price_minor)
         _, raw = auth.create_api_key(conn, settings.hmac_pepper, settings.environment, tid,
                                      sorted(auth.API_SCOPES), "dev seed", "vv-admin")
     with owner_conn(dsn) as conn:
@@ -119,8 +122,9 @@ def seed_demo(dsn: str) -> dict:
         conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tid,))
         service.create_policy_draft(conn, tid, DEV_POLICY)
         service.publish_policy(conn, tid, DEV_POLICY["id"], 1, coverage, settings.session_price_minor)
-        service.create_policy_draft(conn, tid, ADULT_POLICY)
-        service.publish_policy(conn, tid, ADULT_POLICY["id"], 1, coverage, settings.session_price_minor)
+        for policy in (ADULT_POLICY, BY_HAND_POLICY):
+            service.create_policy_draft(conn, tid, policy)
+            service.publish_policy(conn, tid, policy["id"], 1, coverage, settings.session_price_minor)
         _, key = auth.create_api_key(conn, settings.hmac_pepper, settings.environment, tid, sorted(auth.API_SCOPES),
                                      "demo", "vv-admin")
     app = create_app(settings)

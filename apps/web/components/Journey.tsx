@@ -7,6 +7,7 @@ import { Camera, Check, CircleHelp, Clock, FileText, IdCard, Mail, ScanFace, Shi
 import QRCode from "qrcode";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import PhotoStep from "@/components/PhotoStep";
 import { Brand } from "@/components/ui";
 import { ApiFailure, type ApplicantView, call } from "@/lib/api";
 
@@ -173,6 +174,16 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
 
   const org = view?.requesting_organisation ?? "The requesting organisation";
   const required = view?.required_steps ?? [];
+  const byHand = view?.checked_by === "person";
+
+  const handoffPanel = handoff && (
+    <div className="note" style={{ marginTop: 16, textAlign: "center" }}>
+      <strong>Scan with your phone. Expires in 10 min.</strong>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="qr" src={handoff.qr} alt="QR code to continue on your phone" />
+      <span className="muted" style={{ wordBreak: "break-all" }}>{handoff.url}</span>
+    </div>
+  );
 
   const STEPS = ["Your details", "Identity check", "Complete"];
   const stepIndex = ["intro", "notice", "email"].includes(step) ? 0 : ["capture", "action_required", "retry_limit", "outage", "processing", "delayed"].includes(step) ? 1 : step === "completed" ? 2 : -1;
@@ -240,7 +251,7 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
             <h1 ref={heading} tabIndex={-1}>Your data</h1>
             <p className="lead">Draft notice ({view.notice_version})</p>
             <ul className="items">
-              <li><ShieldCheck size={22} aria-hidden /> Checked by a verification provider for {org}</li>
+              <li><ShieldCheck size={22} aria-hidden /> {byHand ? <>A person checks your photos for {org}</> : <>Checked by a verification provider for {org}</>}</li>
               <li><Clock size={22} aria-hidden /> Deleted after {org}&apos;s retention period</li>
               <li><FileText size={22} aria-hidden /> Not a right-to-work check</li>
             </ul>
@@ -270,7 +281,15 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
             </div>
           </>)}
 
-          {step === "capture" && view && (<>
+          {step === "capture" && view && byHand && (<>
+            <PhotoStep view={view} heading={heading} busy={busy} run={run} onStep={() => setProblems([])}
+              onProblem={(message) => { setProblems([{ message }]); setAnnounce(message); }}
+              onSent={(v) => { setRetrying(false); setView(v); setAnnounce("Sent."); }} />
+            {handoffPanel}
+            {!handoff && <div className="actions" style={{ marginTop: 10 }}><button className="btn secondary" onClick={startHandoff} disabled={busy}>Use my phone</button></div>}
+          </>)}
+
+          {step === "capture" && view && !byHand && (<>
             <h1 ref={heading} tabIndex={-1}>{retrying ? "Try again" : "Let\u2019s check it\u2019s you"}</h1>
             <p className="lead">{retrying ? "Good light, no glare, whole document in view." : "Have your document ready."}</p>
             <div className="frame"><div className="oval"><Camera size={32} aria-hidden /></div></div>
@@ -296,14 +315,7 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
                 ))}
               </fieldset>
             )}
-            {handoff && (
-              <div className="note" style={{ marginTop: 16, textAlign: "center" }}>
-                <strong>Scan with your phone. Expires in 10 min.</strong>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className="qr" src={handoff.qr} alt="QR code to continue on your phone" />
-                <span className="muted" style={{ wordBreak: "break-all" }}>{handoff.url}</span>
-              </div>
-            )}
+            {handoffPanel}
             <div className="actions">
               {camera === "ok"
                 ? <button className="btn" onClick={capture} disabled={busy}>Submit</button>
@@ -313,9 +325,9 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
           </>)}
 
           {step === "processing" && (<>
-            <h1 ref={heading} tabIndex={-1}>Checking</h1>
-            <p className="lead">You can close this page.</p>
-            <div className="spinner" aria-hidden="true" />
+            <h1 ref={heading} tabIndex={-1}>{byHand ? "Photos sent" : "Checking"}</h1>
+            <p className="lead">{byHand ? "A person will check them. You can close this page." : "You can close this page."}</p>
+            {!byHand && <div className="spinner" aria-hidden="true" />}
           </>)}
 
           {step === "delayed" && (<>

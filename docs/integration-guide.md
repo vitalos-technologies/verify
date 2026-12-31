@@ -1,6 +1,6 @@
 # Integration guide
 
-How a customer app uses Vitalos Verify without webhooks. The contract is `docs/spec/contracts/openapi.json` (1.2.0).
+How a customer app uses Vitalos Verify without webhooks. The contract is `docs/spec/contracts/openapi.json` (1.3.0).
 
 **Everything here runs on synthetic data.** The only provider is a mock, the only country is `ZZ`, and nothing is deployed. No outcome below says anything about a real person or document.
 
@@ -90,6 +90,19 @@ The answer is `201`:
 | `minimum_age` | `age.minimum_reached` | `age.below_minimum` | `age.not_known` |
 
 Before a document was checked, the reason is `evidence.missing`. "No" and "not known" lead to `review_required`, never to an automatic refusal. `minimum_age` reads an identity document; it is not age assurance.
+
+### Check by hand
+
+With `"policy_id": "adult_identity_by_hand"`, a person checks the photos instead of a supplier. The request stays the same, and so do `date_of_birth_match` and `minimum_age`.
+
+- The applicant sends a photo of the document (both sides, except for a passport) and one of their face.
+- The verification always goes to `review_required`. A reviewer opens every photo and answers each question; one reviewer is enough. Only five times "yes" can be approved.
+- The other three checks have their own names, because they are a person's opinion: `document_looks_genuine`, `document_not_expired`, `same_face`. Every answer carries `"made_by": "person"`.
+- Expect hours or days, not seconds: ask every 5 minutes at most.
+
+**What it can't do.** It doesn't reliably spot a good forgery, a photo of a photo or a borrowed document. It has no liveness check. Don't treat it as equal to `adult_identity`.
+
+**It is off outside development**, and only made-up documents are allowed.
 
 ## 4. A fresh link
 

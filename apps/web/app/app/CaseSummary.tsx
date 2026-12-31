@@ -8,7 +8,8 @@ import { Pill } from "@/components/ui";
 import { con, type Session } from "@/lib/console";
 import { CHECK_LABEL, REASON_TEXT, RESULT_LABEL, RESULT_TONE } from "@/lib/labels";
 
-const ICON = { government_id: IdCard, face_match: ScanFace, liveness: ShieldCheck, email: Mail, phone: Mail, date_of_birth_match: CalendarCheck, minimum_age: Cake } as Record<string, typeof IdCard>;
+const ICON = { government_id: IdCard, face_match: ScanFace, liveness: ShieldCheck, email: Mail, phone: Mail, date_of_birth_match: CalendarCheck, minimum_age: Cake,
+  document_looks_genuine: IdCard, document_not_expired: CalendarCheck, same_face: ScanFace } as Record<string, typeof IdCard>;
 
 export function CheckList({ s }: { s: Session }) {
   return (
@@ -18,7 +19,7 @@ export function CheckList({ s }: { s: Session }) {
         return (
           <div className="row" key={c.id}>
             <I size={20} aria-hidden strokeWidth={1.7} />
-            <span className="grow">{CHECK_LABEL[c.type] ?? c.type}</span>
+            <span className="grow">{CHECK_LABEL[c.type] ?? c.type}{c.made_by === "person" && <span className="muted"> · by a person</span>}</span>
             <Pill tone={RESULT_TONE[c.result]}>{c.type === "email" && c.result === "pass" ? "Confirmed" : RESULT_LABEL[c.result] ?? c.result}</Pill>
           </div>
         );
@@ -28,6 +29,7 @@ export function CheckList({ s }: { s: Session }) {
 }
 
 export function summaryText(s: Session): string | null {
+  if (s.by_hand && s.state === "review_required") return null; // nothing to sum up before the reviewer answers
   const reasons = [...new Set(s.checks.flatMap((c) => (c.result === "pass" ? [] : c.reasons)))].filter((r) => REASON_TEXT[r]);
   return reasons.length ? reasons.map((r) => REASON_TEXT[r]).join(" ") : null;
 }
@@ -71,7 +73,7 @@ export default function CaseSummary({ id, onChange }: { id: string; onChange: ()
       {error && <p className="error-summary" role="alert">{error}</p>}
       <div className="btnrow">
         <Link className="btn" href={`/app/cases/${s.id}`}>Review evidence</Link>
-        <button className="btn secondary" onClick={retry} disabled={s.state !== "review_required"}>Request retry</button>
+        {!s.by_hand && <button className="btn secondary" onClick={retry} disabled={s.state !== "review_required"}>Request retry</button>}
       </div>
     </aside>
   );

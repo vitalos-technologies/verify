@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from vv import crypto
 from vv.db import Database
+from vv.domain.by_hand import ONLY_BY_HAND, PROVIDER, photos_needed
 from vv.domain.expectations import COMPARED
 from vv.errors import ApiError, conflict
 from vv.ids import new_id
@@ -20,6 +21,7 @@ from vv.return_addresses import for_applicant
 from vv.service import audit, get_session, transition
 
 NOTICE_VERSION = "notice-synthetic-1"  # placeholder: real notices need controller-approved wording (M05)
+NOTICE_BY_HAND = "notice-synthetic-by-hand-1"  # says that a person looks at the photos; also a placeholder
 LINK_INVALID = ApiError(404, "link_invalid", "This link is invalid or has expired. Ask the requesting organisation "
                         "for a new link.")
 ACTIVE_FOR_CAPTURE = {"created", "in_progress", "action_required"}
@@ -82,13 +84,28 @@ def authenticate_applicant(db: Database, cookie: str | None) -> ApplicantContext
     return ApplicantContext(row["tenant_id"], row["session_id"])
 
 
+def _notice(session: dict) -> str:
+    return NOTICE_BY_HAND if session["provider"] == PROVIDER else NOTICE_VERSION
+
+
+def _photos(conn, session: dict) -> dict:
+    """Which photos a check by hand needs, and which ones of the open attempt are already here."""
+    if session["provider"] != PROVIDER:
+        return {}
+    received = [r["kind"] for r in conn.execute(
+        "SELECT e.kind FROM evidence e JOIN attempts a ON a.tenant_id = e.tenant_id AND a.id = e.attempt_id WHERE "
+        "e.tenant_id = %s AND e.session_id = %s AND e.deleted_at IS NULL AND a.state = 'capturing' ORDER BY e.kind",
+        (session["tenant_id"], session["id"]))]
+    return {"photos_needed": photos_needed(session["document_type"]), "photos_received": received}
+
+
 def applicant_view(conn, ctx: ApplicantContext) -> dict:
     s = get_session(conn, ctx.tenant_id, ctx.session_id)
     tenant = conn.execute("SELECT name FROM tenants WHERE id = %s", (ctx.tenant_id,)).fetchone()
     policy = conn.execute("SELECT definition FROM policies WHERE tenant_id = %s AND id = %s",
                           (ctx.tenant_id, s["policy_row_id"])).fetchone()["definition"]
     ack = conn.execute("SELECT 1 FROM notice_acknowledgements WHERE tenant_id = %s AND session_id = %s "
-                       "AND notice_version = %s", (ctx.tenant_id, ctx.session_id, NOTICE_VERSION)).fetchone()
+                       "AND notice_version = %s", (ctx.tenant_id, ctx.session_id, _notice(s))).fetchone()
     contact = {r["type"] for r in conn.execute(
         "SELECT type FROM checks WHERE tenant_id = %s AND session_id = %s AND type IN ('email','phone') "
         "AND result = 'pass'", (ctx.tenant_id, ctx.session_id))}
@@ -106,18 +123,20 @@ def applicant_view(conn, ctx: ApplicantContext) -> dict:
         "expires_at": s["expires_at"].strftime("%Y-%m-%dT%H:%M:%SZ"),
         "status": applicant_status,
         "document": {"country": s["country"], "type": s["document_type"]},
-        "required_steps": [c for c in policy["required_checks"] if c not in COMPARED],
-        "notice_version": NOTICE_VERSION,
+        "required_steps": [c for c in policy["required_checks"] if c not in (*COMPARED, *ONLY_BY_HAND)],
+        "notice_version": _notice(s),
         "notice_acknowledged": ack is not None,
         "contact_verified": sorted(contact),
         "alternative_route": "If you cannot complete this online, contact the requesting organisation for its "
                              "alternative identity check.",
         "return_to": for_applicant(conn, ctx.tenant_id, s["return_address_id"]),
+        "checked_by": "person" if s["provider"] == PROVIDER else "supplier",
+        **_photos(conn, s),
     }
 
 
 def acknowledge_notice(conn, ctx: ApplicantContext, notice_version: str, kind: str) -> None:
-    if notice_version != NOTICE_VERSION:
+    if notice_version != _notice(get_session(conn, ctx.tenant_id, ctx.session_id)):
         raise ApiError(409, "notice_outdated", "Please review the current privacy notice.")
     if kind not in ("acknowledgement", "explicit_consent"):
         raise ApiError(400, "invalid_kind", "Unknown acknowledgement kind.")
@@ -136,7 +155,7 @@ def start_attempt(db: Database, ctx: ApplicantContext, provider: ProviderAdapter
                         (s["tenant_id"], s["id"])).fetchone()["e"]:
             raise LINK_INVALID
         ack = conn.execute("SELECT 1 FROM notice_acknowledgements WHERE tenant_id = %s AND session_id = %s "
-                           "AND notice_version = %s", (ctx.tenant_id, ctx.session_id, NOTICE_VERSION)).fetchone()
+                           "AND notice_version = %s", (ctx.tenant_id, ctx.session_id, _notice(s))).fetchone()
         if ack is None:
             raise conflict("notice_required", "Please read and acknowledge the privacy notice first.")
         policy = conn.execute("SELECT definition FROM policies WHERE tenant_id = %s AND id = %s",
@@ -186,6 +205,13 @@ def start_attempt(db: Database, ctx: ApplicantContext, provider: ProviderAdapter
 
 def mark_submitted(db: Database, ctx: ApplicantContext, attempt_id: str) -> dict:
     """Client hint that capture finished. Moves to processing; never approves (VV-006)."""
+    with db.tenant_tx(ctx.tenant_id) as conn:
+        by_hand = get_session(conn, ctx.tenant_id, ctx.session_id)["provider"] == PROVIDER
+    if by_hand:
+        from vv.by_hand import submit
+        submit(db, ctx, attempt_id)
+        with db.tenant_tx(ctx.tenant_id) as conn:
+            return applicant_view(conn, ctx)
     with db.tenant_tx(ctx.tenant_id) as conn:
         s = get_session(conn, ctx.tenant_id, ctx.session_id, for_update=True)
         a = conn.execute("SELECT * FROM attempts WHERE tenant_id = %s AND id = %s AND session_id = %s FOR UPDATE",

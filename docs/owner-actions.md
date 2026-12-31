@@ -4,6 +4,12 @@ Temitope approved every open owner item on 3 Dec 2026. This page lists, in order
 
 Tick each box here when done, or tell any agent and it will.
 
+## Order for a first pilot with the check by hand (31 Dec 2026)
+
+The check by hand needs no supplier. For a few invited people the order is: §2 AWS, §4 Google sign-in, §5 DPIA, §6 security test, then an explicit yes to switch it on (IMP-35).
+
+Not needed for this route: §3 sender address (the policy asks for no email, and the console works with Google sign-in alone), and in §7 the supplier requests and the supplier agreement. They matter again when a supplier is chosen.
+
 ## 1. Branch protection (M02-T01), 5 minutes
 
 `main` now exists at the same commit as the old default branch.

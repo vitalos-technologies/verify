@@ -82,6 +82,15 @@ Customer creates request  →  Applicant opens link  →  Notice (+ consent if c
 | 12 | Export | Case reference, check results, decision version, timestamps | `evidence.py::export_csv` | Default export excludes images and document numbers (AT-24). |
 | 13 | Retention and deletion | — | `evidence.py::expire`, `deletion.py`, `tombstones.py`, migrations `0003`, `0010` | See §A6. |
 
+### Check by hand (built, switched off; synthetic documents only)
+
+Alternative to steps 6 to 8, without a supplier: the applicant sends photos of the document and of their face; a reviewer compares them by eye and answers five questions. No face template, score or other machine comparison is made. Points for the adviser before it is switched on:
+
+- whether comparing photos by eye is outside Article 9, as no biometric template is made;
+- who reviews, where they work and how they are trained;
+- what happens to the photos when a document shows someone under 18: at present they stay for the normal 30 days;
+- that approval rests on one person's judgement, with an appeal to another.
+
 ### Tenant isolation
 
 Each customer is a separate tenant. Every tenant table carries `tenant_id` with composite keys and PostgreSQL row-level security (`migrations/0001_foundation.sql`, policy `tenant_isolation`). The application and worker run as non-owner database roles without `BYPASSRLS` (IMP-08). Cross-tenant reads, writes, downloads, exports and queued work are refused without leaking whether an object exists (AT-01: `tests/test_at01_isolation.py`, `tests/test_verifier_isolation.py`). Vitalos platform staff see metadata only — no subject references, contact data or evidence (`platform.py`, migration `0009`, IMP-19).

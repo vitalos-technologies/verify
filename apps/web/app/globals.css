@@ -194,6 +194,10 @@ legend { font-weight: 700; margin-bottom: 6px; }
 .items { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .items li { min-width: 0; overflow-wrap: anywhere; display: flex; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
 .qr { display: block; margin: 12px auto; width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 8px; }
+.shot { display: block; max-width: 100%; max-height: 420px; margin: 0 auto; border-radius: 10px; border: 1px solid var(--border); }
+.answers { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.answers .check { margin: 4px 0 8px; }
+.thumb.whole img { object-fit: contain; }
 .offline { background: var(--warn-bg); color: var(--warn-ink); padding: 8px 14px; border-radius: 8px; margin-bottom: 12px; }
 
 /* Marketing */

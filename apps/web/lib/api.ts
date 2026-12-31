@@ -11,6 +11,9 @@ export type ApplicantView = {
   notice_acknowledged: boolean;
   contact_verified: string[];
   alternative_route: string;
+  checked_by: "person" | "supplier";
+  photos_needed?: string[];
+  photos_received?: string[];
   /** An address the requesting organisation registered beforehand. It carries no result. */
   return_to: { name: string; url: string } | null;
 };

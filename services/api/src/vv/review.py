@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 
+from vv.domain.by_hand import PROVIDER
 from vv.errors import ApiError, conflict, forbidden, not_found
 from vv.ids import new_id
 from vv.service import (
@@ -81,6 +82,8 @@ def decide(conn, tenant_id: str, review_id: str, member: str, body: dict, lock_v
     if body["method"] == "alternative_method" and body["outcome"] == "approved":
         # High-impact override: record a proposal; a different reviewer must confirm.
         session = get_session(conn, tenant_id, r["session_id"])
+        if session["provider"] == PROVIDER:
+            raise conflict("answers_required", "This verification is checked by hand. Answer the questions instead.")
         if session["version"] != body["expected_revision"]:
             raise conflict("revision.stale", "The verification changed since you loaded it; reload and retry.")
         known = {c["id"] for c in latest_checks(conn, tenant_id, r["session_id"])}
@@ -95,6 +98,21 @@ def decide(conn, tenant_id: str, review_id: str, member: str, body: dict, lock_v
         return {"review": _out(row), "session": None}
     _, session = record_review_decision(conn, tenant_id=tenant_id, session_id=r["session_id"], actor_id=member,
                                         body=body, request_id=request_id, actor_kind="console")
+    return {"review": {**_out(r), "status": "closed"}, "session": session}
+
+
+def answer_by_hand(conn, tenant_id: str, review_id: str, member: str, body: dict, *, data_key: bytes,
+                   request_id: str) -> dict:
+    """One reviewer is enough: the answers are the evidence itself, not an override of other evidence (IMP-33)."""
+    from vv.by_hand import record_answers
+    r = _review(conn, tenant_id, review_id)
+    if r["status"] != "claimed" or r["assignee"] != member or not r["leased"]:
+        raise conflict("lease_required", "Claim the case (or renew your claim) before deciding.")
+    if r["lock_version"] != body["lock_version"]:
+        raise conflict("revision.stale", "This case changed since you loaded it; reload and retry.")
+    session = record_answers(conn, data_key=data_key, tenant_id=tenant_id, review=r, member=member,
+                             answers=body["answers"], outcome=body["outcome"], reason=body["reason"],
+                             expected_revision=body["expected_revision"], request_id=request_id)
     return {"review": {**_out(r), "status": "closed"}, "session": session}
 
 

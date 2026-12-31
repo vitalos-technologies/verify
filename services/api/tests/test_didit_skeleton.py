@@ -52,7 +52,7 @@ def fetch(**changes):
 
 
 def test_it_is_not_connected(app, worker, settings):
-    assert set(app.state.vv.providers) == {"dummy"} and set(worker.providers) == {"dummy"}
+    assert set(app.state.vv.providers) == {"dummy", "by_hand"} and set(worker.providers) == {"dummy"}
     registry = CoverageRegistry.load(settings.coverage_path)
     assert "didit" not in registry.providers and all(e.provider != "didit" for e in registry.entries)
 

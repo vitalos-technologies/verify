@@ -24,6 +24,11 @@ variable "environment" {
     error_message = "Only staging or production: the mock provider and development routes stay off."
   }
 }
+variable "photo_upload" {
+  type        = bool
+  default     = false
+  description = "Check by hand: lets the API store photos. Stays off until the owner has decided (IMP-35)."
+}
 variable "host_name" { type = string }
 variable "email_from" { type = string }
 variable "ses_identity_arn" { type = string }
@@ -180,8 +185,8 @@ locals {
         FORWARDED_ALLOW_IPS = var.vpc_cidr # trust the caller's address only from our own load balancer
       })
       statements = [
-        { Effect = "Allow", Action = ["s3:GetObject"], Resource = "${var.evidence_bucket_arn}/*" },
-        { Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.evidence_kms_key_arn },
+        { Effect = "Allow", Action = var.photo_upload ? ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"] : ["s3:GetObject"], Resource = "${var.evidence_bucket_arn}/*" },
+        { Effect = "Allow", Action = var.photo_upload ? ["kms:Decrypt", "kms:GenerateDataKey"] : ["kms:Decrypt"], Resource = var.evidence_kms_key_arn },
         { Effect = "Allow", Action = ["ses:SendEmail"], Resource = var.ses_identity_arn, Condition = { StringEquals = { "ses:FromAddress" = var.email_from } } },
       ]
     }

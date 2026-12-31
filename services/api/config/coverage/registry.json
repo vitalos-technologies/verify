@@ -11,6 +11,14 @@
       "deletion_support": true,
       "score_semantics": "dummy_fixed_0_1_uncalibrated"
     },
+    "by_hand": {
+      "kind": "by_hand",
+      "description": "Photos checked by a person at Vitalos or the customer. No supplier, no machine result, no liveness. Off outside development until the DPIA is done and the owner switches it on.",
+      "processing_regions": ["synthetic"],
+      "allowed_environments": ["development", "test", "ci"],
+      "deletion_support": true,
+      "score_semantics": "none"
+    },
     "unselected": {
       "kind": "placeholder",
       "description": "No supplier contracted (M01-T01/T02 open).",
@@ -33,6 +41,18 @@
      "checks": ["government_id", "face_match", "liveness"], "capture_modes": ["hosted_web"],
      "processing_region": "synthetic", "use_cases": ["workforce_onboarding"], "enabled": true,
      "evidence": "synthetic fixtures only"},
+    {"id": "zz-passport-by_hand", "country": "ZZ", "document_type": "passport", "provider": "by_hand",
+     "checks": ["document_looks_genuine", "document_not_expired", "same_face"], "capture_modes": ["photo_upload"],
+     "processing_region": "synthetic", "use_cases": ["workforce_onboarding"], "enabled": true,
+     "evidence": "synthetic documents only"},
+    {"id": "zz-driving_licence-by_hand", "country": "ZZ", "document_type": "driving_licence", "provider": "by_hand",
+     "checks": ["document_looks_genuine", "document_not_expired", "same_face"], "capture_modes": ["photo_upload"],
+     "processing_region": "synthetic", "use_cases": ["workforce_onboarding"], "enabled": true,
+     "evidence": "synthetic documents only"},
+    {"id": "zz-identity_card-by_hand", "country": "ZZ", "document_type": "identity_card", "provider": "by_hand",
+     "checks": ["document_looks_genuine", "document_not_expired", "same_face"], "capture_modes": ["photo_upload"],
+     "processing_region": "synthetic", "use_cases": ["workforce_onboarding"], "enabled": true,
+     "evidence": "synthetic documents only"},
     {"id": "gb-passport", "country": "GB", "document_type": "passport", "provider": "unselected",
      "checks": ["government_id", "face_match", "liveness"], "capture_modes": ["hosted_web"],
      "processing_region": "unconfirmed", "use_cases": ["workforce_onboarding"], "enabled": false,

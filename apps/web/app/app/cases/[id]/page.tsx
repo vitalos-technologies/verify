@@ -3,12 +3,15 @@
 import { use, useCallback, useEffect, useState } from "react";
 
 import { CheckList, summaryText } from "../../CaseSummary";
+import ByHandForm from "@/components/ByHandForm";
 import { Pill } from "@/components/ui";
 import { con, LABEL, type Review, type Session, when } from "@/lib/console";
 import { METHOD_LABEL, STATE_LABEL, STATE_TONE } from "@/lib/labels";
 
 type Item = { at: string; kind: "decision" | "event"; type?: string; state?: string; revision?: number; outcome?: string; method?: string; actor_type?: string; reason_codes?: string[] };
 type Timeline = { items: Item[]; review: (Review & { proposed_by?: string }) | null; appeal: { id: string; status: string; assignee: string | null } | null };
+
+const KIND: Record<string, string> = { document_front: "Document", document_back: "Back of document", selfie: "Selfie" };
 
 export default function CasePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -78,18 +81,18 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
         {evidence.length > 0 && (
           <section className="panel" aria-labelledby="ev-h">
             <h2 id="ev-h">Evidence</h2>
-            {(Object.keys(shown).length === 0 || (comparesDate && !expected)) && evidence.some((e) => e.available) && (<>
+            {(evidence.some((e) => e.available && !shown[e.id]) || (comparesDate && !expected)) && evidence.some((e) => e.available) && (<>
               <label htmlFor="why">Reason for viewing</label>
               <input id="why" type="text" value={why} onChange={(e) => setWhy(e.target.value)} />
             </>)}
             <div className="thumbs" style={{ marginTop: 12 }}>
               {evidence.map((e) => (
                 <div key={e.id}>
-                  <div className="thumb">{!e.available ? <span>Deleted</span> : shown[e.id]
+                  <div className={s.by_hand ? "thumb whole" : "thumb"}>{!e.available ? <span>Deleted</span> : shown[e.id]
                     // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={shown[e.id]} alt={e.kind === "selfie" ? "Selfie" : "Document"} />
+                    ? <a href={shown[e.id]} target="_blank" rel="noreferrer"><img src={shown[e.id]} alt={KIND[e.kind] ?? "Document"} /></a>
                     : <button className="btn secondary" disabled={why.trim().length < 10} onClick={() => view(e.id)}>View</button>}</div>
-                  <div className="cap">{e.kind === "selfie" ? "Selfie" : "ID document"}</div>
+                  <div className="cap">{KIND[e.kind] ?? "ID document"}</div>
                 </div>
               ))}
             </div>
@@ -129,7 +132,9 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
               <button className="btn secondary" onClick={() => act(() => con(`/reviews/${review.id}/second-review`, { confirm: false }), "Returned to queue")}>Reject</button>
             </div>
           </>))}
-        {mine && (<>
+        {mine && s.by_hand && <ByHandForm key={s.revision} minimumAge={s.by_hand.minimum_age} onSave={(b) => act(() => con(`/reviews/${review!.id}/answers`, {
+          ...b, expected_revision: s.revision, lock_version: review!.lock_version }), "Answers recorded")} />}
+        {mine && !s.by_hand && (<>
           <fieldset>
             <legend>Outcome</legend>
             {[["approved", "Approve"], ["declined", "Decline"], ["action_required", "Ask to retry"]].map(([v, l]) => (

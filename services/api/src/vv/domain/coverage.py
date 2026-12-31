@@ -6,6 +6,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from vv.domain.by_hand import ONLY_BY_HAND
+
 
 class UnsupportedCapability(Exception):
     def __init__(self, message: str, alternative: str | None = None) -> None:
@@ -47,14 +49,16 @@ class CoverageRegistry:
         return cls(json.loads(path.read_text()))
 
     def resolve(self, *, country: str, document_type: str, required_checks: list[str], use_case: str,
-                tenant_regions: list[str], environment: str, coverage_version: str) -> CoverageEntry:
+                tenant_regions: list[str], environment: str, coverage_version: str,
+                by_hand: bool = False) -> CoverageEntry:
         if coverage_version != self.version:
             raise UnsupportedCapability("Policy references a coverage version that is not active.")
-        matches = [e for e in self.entries if e.country == country and e.document_type == document_type]
+        matches = [e for e in self.entries if e.country == country and e.document_type == document_type
+                   and (self.providers.get(e.provider, {}).get("kind") == "by_hand") == by_hand]
         if not matches:
             raise UnsupportedCapability("This country and document type are not supported.", self.DEFAULT_ALTERNATIVE)
         alternative = next((e.alternative for e in matches if e.alternative), self.DEFAULT_ALTERNATIVE)
-        id_checks = {"government_id", "face_match", "liveness"}
+        id_checks = {"government_id", "face_match", "liveness", *ONLY_BY_HAND}
         for entry in matches:
             provider = self.providers.get(entry.provider, {})
             if not entry.enabled:

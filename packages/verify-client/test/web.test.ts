@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { stripTypeScriptTypes } from "node:module";
 
 import * as node from "../src/index.ts";
-import { dateOfBirthMatches, minimumAgeReached, pollAfterSeconds, type Session, sign, VerifyApiError, VerifyClient, verifyWebhook, WebhookProcessor, WebhookRejected } from "../src/web.ts";
+import { checkedByPerson, dateOfBirthMatches, minimumAgeReached, pollAfterSeconds, type Session, sign, VerifyApiError, VerifyClient, verifyWebhook, WebhookProcessor, WebhookRejected } from "../src/web.ts";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/signature.json", import.meta.url), "utf8"));
 const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
@@ -125,6 +125,9 @@ test("yes, no and not known are read from the checks", () => {
   for (const r of ["inconclusive", "not_run", "error"]) assert.equal(minimumAgeReached(s([c("minimum_age", r, "age.not_known")])).answer, "not_known");
   assert.equal(minimumAgeReached(s([])).answer, "not_asked");
   assert.equal(dateOfBirthMatches(s()).answer, "not_asked");
+  const byHand = s([{ ...c("minimum_age", "pass", "age.minimum_reached"), made_by: "person" }]);
+  assert.equal(minimumAgeReached(byHand).answer, "yes"); // read in the same way
+  assert.deepEqual([byHand, s([c("minimum_age", "pass", "x")]), s()].map(checkedByPerson), [true, false, false]);
 });
 
 test("polling stops at a final state and stays far below the limit", () => {

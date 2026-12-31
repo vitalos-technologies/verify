@@ -16,6 +16,7 @@ Multi-tenant identity-verification platform (pre-pilot prototype).
 | PostgreSQL isolation: composite keys, row-level security, non-owner runtime roles | VV-001 | Implemented |
 | Sessions: idempotent create, expiry, one-use link, QR device handoff | VV-003 | Implemented |
 | Expected date of birth, minimum age, return address, fresh links, polling ([guide](docs/integration-guide.md)) | VV-003, VV-005 | Implemented (synthetic) |
+| Check by hand: photos answered by a reviewer | VV-008 | Implemented (synthetic); off outside development |
 | Coverage matrix (real entries disabled), 422 before capture/charge | VV-023 | Implemented |
 | Applicant web journey + accessibility tests | VV-004 | Implemented (dummy capture; manual device/screen-reader tests outstanding) |
 | Email contact codes with abuse and spend limits | VV-015 | Implemented (dummy messenger) |

@@ -1,0 +1,11 @@
+{
+  "id": "adult_identity_by_hand",
+  "version": 1,
+  "method": "by_hand",
+  "required_checks": ["document_looks_genuine", "document_not_expired", "same_face", "date_of_birth_match", "minimum_age"],
+  "minimum_age": 18,
+  "quality_retries": 2,
+  "uncertain_action": "review_required",
+  "coverage_version": "pilot_1",
+  "retention_profile": "pilot_proposed_30d"
+}

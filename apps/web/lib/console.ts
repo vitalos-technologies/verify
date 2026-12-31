@@ -34,10 +34,10 @@ export async function con<T>(path: string, body?: unknown, method?: string, retr
   return data as T;
 }
 
-export type Check = { id: string; type: string; result: string; reasons: string[]; provider_version?: string };
+export type Check = { id: string; type: string; result: string; reasons: string[]; provider_version?: string; made_by?: "person" };
 export type Decision = { revision: number; outcome: string; method: string; actor_type: string; reason_codes: string[]; decided_at: string } | null;
 export type Session = { id: string; external_reference: string; state: string; revision: number; policy_id: string;
-  policy_version: number; created_at: string; expires_at: string; checks: Check[]; decision: Decision };
+  policy_version: number; created_at: string; expires_at: string; checks: Check[]; decision: Decision; by_hand?: { minimum_age: number } | null };
 export type Review = { id: string; session_id: string; status: string; assignee: string | null; lock_version: number; created_at: string };
 
 export const LABEL: Record<string, string> = {

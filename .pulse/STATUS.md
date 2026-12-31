@@ -18,11 +18,12 @@ Vitalos Verify is a multi-tenant identity-verification platform, sold on its own
 
 ## Now
 - The parts of the pilot that need no contract, payment or real data are built and tested on synthetic data: date-of-birth and minimum-age checks, return address, fresh links, polling, a client for Workers, the remaining applicant screens, container images and deployment wiring.
+- A check by hand, where a reviewer answers from photos, is built. It is off outside development.
 - Work is on branch `claude/verify-mvp`. No pull request is open for it.
 
 ## Next
-- Owner: supplier choice, then AWS. Everything else follows from these two.
-- Engineering, after the supplier signs: replace the adapter skeleton's hand-written fixtures with sandbox answers and connect it.
+- Owner: choose the hosting size, then AWS, Google sign-in, DPIA and the security test (docs/owner-actions.md).
+- Engineering, after that choice: prepare the first staging start.
 - Manual accessibility tests on real devices and screen readers.
 - Other follow-ups: tracked privately on Pulse.
 

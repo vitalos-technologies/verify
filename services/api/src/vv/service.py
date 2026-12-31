@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from vv import crypto, expected_dates, return_addresses
+from vv.domain.by_hand import PROVIDER, QUESTIONS, REVIEWER, is_by_hand
 from vv.domain.coverage import CoverageRegistry, UnsupportedCapability
 from vv.domain.expectations import ADULT_AGE, DATE_OF_BIRTH, MINIMUM_AGE, age_on, plausible
 from vv.domain.policy import ENGINE_VERSION, CheckView, Evaluation, PolicyInvalid, evaluate, validate_definition
@@ -155,8 +156,14 @@ def publish_policy(conn, tenant_id: str, key: str, version: int, coverage: Cover
         raise ApiError(422, "policy.unsupported_region", "Policy coverage version is not active.")
     enabled = [e.id for e in coverage.entries if e.enabled]
     report["supported_matrix"] = enabled
-    compared = [t for t in COMPARED_FIXTURES if t in definition["required_checks"]]
-    for name, checks, expected in FIXTURES + [f for t in compared for f in COMPARED_FIXTURES[t]]:
+    if is_by_hand(definition):
+        # The one property that matters here: even with every answer "yes", the engine never approves.
+        fixtures = [("by_hand_all_yes", [(t, "pass", ()) for t in QUESTIONS], "review_required"),
+                    ("by_hand_no_answers", [], "review_required")]
+    else:
+        fixtures = FIXTURES
+    compared = [] if is_by_hand(definition) else [t for t in COMPARED_FIXTURES if t in definition["required_checks"]]
+    for name, checks, expected in fixtures + [f for t in compared for f in COMPARED_FIXTURES[t]]:
         views = [CheckView(f"fx_{i}", t, r, reasons) for i, (t, r, reasons) in enumerate(checks)]
         if "email" in definition["required_checks"]:
             views.append(CheckView("fx_email", "email", "pass"))
@@ -224,6 +231,8 @@ def session_view(conn, session: dict) -> dict:
             item = {"id": c["id"], "type": c["type"], "result": c["result"], "reasons": list(c["reasons"])}
             if c["provider_version"]:
                 item["provider_version"] = c["provider_version"]
+            if c["provider"] == REVIEWER:
+                item["made_by"] = "person"
             checks.append(item)
     dec = conn.execute("SELECT revision, outcome, method, actor_type, reason_codes, created_at FROM decisions "
                        "WHERE tenant_id = %s AND session_id = %s ORDER BY revision DESC LIMIT 1",
@@ -323,7 +332,7 @@ def create_session(conn, *, tenant_id: str, actor_id: str, body: dict, coverage:
         entry = coverage.resolve(country=body["country"], document_type=body["document_type"],
                                  required_checks=definition["required_checks"], use_case=USE_CASE,
                                  tenant_regions=list(tenant["region_policy"]), environment=environment,
-                                 coverage_version=definition["coverage_version"])
+                                 coverage_version=definition["coverage_version"], by_hand=is_by_hand(definition))
     except UnsupportedCapability as exc:
         message = str(exc) + (f" Alternative: {exc.alternative}" if exc.alternative else "")
         raise ApiError(422, "policy.unsupported_region", message) from None
@@ -515,7 +524,7 @@ def evaluate_and_record(conn, session: dict) -> tuple[dict, Evaluation]:
 
 def record_review_decision(conn, *, tenant_id: str, session_id: str, actor_id: str, body: dict,
                            request_id: str, actor_kind: str = "api_key",
-                           second_reviewer: str | None = None) -> tuple[int, dict]:
+                           second_reviewer: str | None = None, answered_by_hand: bool = False) -> tuple[int, dict]:
     session = get_session(conn, tenant_id, session_id, for_update=True)
     review = conn.execute("SELECT *, lease_expires_at > now() AS leased FROM reviews WHERE tenant_id = %s AND "
                           "session_id = %s AND status <> 'closed' FOR UPDATE", (tenant_id, session_id)).fetchone()
@@ -526,6 +535,8 @@ def record_review_decision(conn, *, tenant_id: str, session_id: str, actor_id: s
         raise conflict("revision.stale", "The verification changed since you loaded it; reload and retry.")
     if session["state"] != "review_required":
         raise conflict("not_reviewable", "This verification is not awaiting review.")
+    if session["provider"] == PROVIDER and not answered_by_hand:
+        raise conflict("answers_required", "This verification is checked by hand. Answer the questions in the console.")
     if body["outcome"] == "action_required" and conn.execute(
             "SELECT %s < now() - make_interval(days => %s) AS old",
             (session["created_at"], MAX_OPEN_DAYS)).fetchone()["old"]:

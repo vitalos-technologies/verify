@@ -12,6 +12,7 @@ from datetime import UTC, date
 from typing import Annotated, Any, Literal
 
 from fastapi import Body, Depends, FastAPI, Header, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.responses import Response as RawResponse
@@ -21,6 +22,7 @@ from vv import applicant as ap
 from vv import (
     auth,
     billing,
+    by_hand,
     crypto,
     deletion,
     events,
@@ -40,6 +42,7 @@ from vv.domain.coverage import CoverageRegistry
 from vv.errors import ApiError
 from vv.ids import new_id
 from vv.log import log
+from vv.photos import MAX_BYTES
 from vv.providers.base import ProviderAdapter
 from vv.providers.dummy import DummyProvider
 
@@ -112,6 +115,14 @@ class DeleteRequest(Strict):
 
 class ConsoleDecision(ReviewDecision):
     lock_version: int = Field(ge=1)
+
+
+class ByHandAnswers(Strict):
+    expected_revision: int = Field(ge=1)
+    lock_version: int = Field(ge=1)
+    answers: dict[str, Literal["yes", "no", "cannot_tell"]] = Field(max_length=10)
+    outcome: Literal["approved", "declined", "action_required"]
+    reason: str = Field(min_length=10, max_length=1000)
 
 
 class SecondReview(Strict):
@@ -224,6 +235,7 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
     providers: dict[str, ProviderAdapter] = {}
     if settings.is_non_production:
         providers["dummy"] = DummyProvider(db, settings.dummy_provider_secret, settings.environment)
+        providers["by_hand"] = by_hand.ByHandCapture(settings.environment)
     state = AppState(settings, db, CoverageRegistry.load(settings.coverage_path), providers,
                      ap.DummyMessenger() if settings.is_non_production
                      else (ap.SesMessenger(os.environ["VV_EMAIL_FROM"]) if os.environ.get("VV_EMAIL_FROM") else None),
@@ -498,6 +510,19 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
             raise ApiError(503, "provider.unavailable", "The verification service is temporarily unavailable.")
         return respond(201, ap.start_attempt(db, ctx, provider, request.state.request_id))
 
+    @app.put("/applicant/attempts/{attempt_id}/photos/{kind}")
+    async def applicant_photo(request: Request, attempt_id: str, kind: str, ctx: Applicant):
+        """Check by hand only. The body is the photo itself; the size is checked while it arrives."""
+        count, reset = await run_in_threadpool(_count_request, db, f"photos:{ctx.session_id}")
+        if count > by_hand.UPLOADS_PER_MINUTE:
+            raise _too_many(reset)
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_BYTES:
+                raise ApiError(413, "photo_too_large", "This photo is too large. Take it again.")
+        return await run_in_threadpool(by_hand.add_photo, db, state.store, ctx, attempt_id, kind, bytes(data))
+
     @app.post("/applicant/attempts/{attempt_id}/submitted")
     def applicant_submitted(attempt_id: str, ctx: Applicant):
         return ap.mark_submitted(db, ctx, attempt_id)
@@ -735,6 +760,14 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
             return review.decide(conn, principal.tenant_id, review_id, principal.actor_id, payload,
                                  body.lock_version, request.state.request_id)
 
+    @app.post("/console/reviews/{review_id}/answers")
+    def console_review_answers(request: Request, review_id: str, principal: Console, body: ByHandAnswers):
+        """Check by hand: one answer per question, and the decision that rests on them."""
+        principal.require("decisions:write")
+        with db.tenant_tx(principal.tenant_id) as conn:
+            return review.answer_by_hand(conn, principal.tenant_id, review_id, principal.actor_id, body.model_dump(),
+                                         data_key=settings.data_key, request_id=request.state.request_id)
+
     @app.post("/console/reviews/{review_id}/second-review")
     def console_second_review(request: Request, review_id: str, principal: Console, body: SecondReview):
         principal.require("decisions:write")
@@ -895,7 +928,7 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
     def platform_ops(request: Request):
         platform.require(platform_principal(request), {"platform_admin", "operations"})
         with db.system_tx() as conn:
-            out = platform.operations(conn, sorted(state.providers))
+            out = platform.operations(conn, sorted(set(state.providers) - {"by_hand"}))
         out["environment"] = settings.environment
         return out
 
@@ -943,7 +976,9 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
     def console_get_verification(session_id: str, principal: Console):
         principal.require("sessions:read")
         with db.tenant_tx(principal.tenant_id) as conn:
-            return service.session_view(conn, service.get_session(conn, principal.tenant_id, session_id))
+            s = service.get_session(conn, principal.tenant_id, session_id)
+            by_hand_case = {"minimum_age": s["minimum_age"]} if s["provider"] == by_hand.ByHandCapture.name else None
+            return {**service.session_view(conn, s), "by_hand": by_hand_case}
 
     # -------------------------------------------------------------- development-only routes
     if settings.is_non_production:

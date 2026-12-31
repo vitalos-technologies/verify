@@ -5,7 +5,9 @@ export type Envelope = {
   resource_version: number; data: { state: string; reason_codes: string[] };
 };
 
-export type Check = { id: string; type: string; result: string; reasons: string[]; provider_version?: string };
+export type Check = { id: string; type: string; result: string; reasons: string[]; provider_version?: string;
+  /** "person" when a reviewer answered from photos; absent for a machine result. */
+  made_by?: "person" };
 
 export type Session = {
   id: string; external_reference: string; state: string; revision: number;
@@ -71,6 +73,9 @@ function answer(s: Session, type: string): { answer: Answer; reasons: string[] }
 export const dateOfBirthMatches = (s: Session) => answer(s, "date_of_birth_match");
 /** Is the person at least the minimum age, according to the document? */
 export const minimumAgeReached = (s: Session) => answer(s, "minimum_age");
+
+/** True when people, not a machine, gave the identity answers. Such a check includes no liveness. */
+export const checkedByPerson = (s: Session): boolean => (s.checks ?? []).some((c) => c.made_by === "person");
 
 /** Seconds to wait before asking again, or null when the state changes no more by itself. */
 export function pollAfterSeconds(state: string): number | null {
