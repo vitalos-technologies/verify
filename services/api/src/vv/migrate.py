@@ -13,6 +13,9 @@ MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 def apply_migrations(owner_dsn: str, directory: Path = MIGRATIONS_DIR) -> list[str]:
     applied: list[str] = []
     with psycopg.connect(owner_dsn, autocommit=False) as conn:
+        encoding = conn.info.parameter_status("server_encoding")
+        if encoding != "UTF8":
+            raise SystemExit(f"The database must use the encoding UTF8, not {encoding}.")
         conn.execute("""CREATE TABLE IF NOT EXISTS schema_migrations (
             version text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())""")
         conn.execute("SELECT pg_advisory_xact_lock(727274)")

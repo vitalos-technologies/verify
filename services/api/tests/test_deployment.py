@@ -146,3 +146,18 @@ def test_failed_sign_in_mail_does_not_show_who_has_access(ses_app, make_tenant):
         unknown = c.post("/console/magic/start", json={"email": "unknown@synthetic.example"})
     assert known.status_code == unknown.status_code == 200
     assert known.json() == unknown.json() == {"status": "sent_if_valid"}
+
+
+def test_migrating_a_database_that_is_not_utf8_says_so():
+    from psycopg.conninfo import make_conninfo
+
+    from vv.migrate import apply_migrations
+    name = "vv_test_ascii"
+    with psycopg.connect(OWNER_DSN, autocommit=True) as conn:
+        conn.execute(f"DROP DATABASE IF EXISTS {name}")
+        conn.execute(f"CREATE DATABASE {name} ENCODING 'SQL_ASCII' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0")
+        try:
+            with pytest.raises(SystemExit, match="UTF8, not SQL_ASCII"):
+                apply_migrations(make_conninfo(OWNER_DSN, dbname=name))
+        finally:
+            conn.execute(f"DROP DATABASE {name}")

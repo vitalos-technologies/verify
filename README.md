@@ -32,7 +32,7 @@ Multi-tenant identity-verification platform (pre-pilot prototype).
 
 ## Run locally
 
-Needs PostgreSQL 16, Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+Needs PostgreSQL 16 with a UTF8 database, Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 docker compose up -d postgres
