@@ -7,6 +7,7 @@ import json
 import os
 
 import psycopg
+import psycopg.conninfo
 from psycopg.rows import dict_row
 
 from vv import auth, service
@@ -34,6 +35,22 @@ def set_runtime_passwords(dsn: str, app_password: str, worker_password: str) -> 
         conn.execute(psycopg.sql.SQL("ALTER ROLE vv_app LOGIN PASSWORD {}").format(psycopg.sql.Literal(app_password)))
         conn.execute(psycopg.sql.SQL("ALTER ROLE vv_worker LOGIN PASSWORD {}").format(
             psycopg.sql.Literal(worker_password)))
+
+
+def set_runtime_logins(owner_dsn: str, app_dsn: str, worker_dsn: str) -> None:
+    """Give vv_app and vv_worker the passwords in their own connection strings. Used by the release task.
+
+    Only a SCRAM verifier is sent, so a password never appears in the database's statement log.
+    """
+    with owner_conn(owner_dsn) as conn:
+        for role, dsn in (("vv_app", app_dsn), ("vv_worker", worker_dsn)):
+            info = psycopg.conninfo.conninfo_to_dict(dsn)
+            if info.get("user") != role or len(info.get("password") or "") < 24:
+                raise SystemExit(f"The connection string for {role} must name {role} and a password of 24 or more "
+                                 "characters")
+            verifier = conn.pgconn.encrypt_password(info["password"].encode(), role.encode(), b"scram-sha-256")
+            conn.execute(psycopg.sql.SQL("ALTER ROLE {} LOGIN PASSWORD {}").format(
+                psycopg.sql.Identifier(role), psycopg.sql.Literal(verifier.decode())))
 
 
 def create_tenant(conn: psycopg.Connection, name: str, *, tenant_id: str | None = None,
@@ -135,6 +152,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="vv-admin")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("migrate")
+    sub.add_parser("release", help="Migrate, then set the runtime logins from VV_APP_DSN and VV_WORKER_DSN")
     roles = sub.add_parser("dev-roles")
     roles.add_argument("--app-password", default=os.environ.get("VV_APP_PASSWORD", "vv_app_local"))
     roles.add_argument("--worker-password", default=os.environ.get("VV_WORKER_PASSWORD", "vv_worker_local"))
@@ -156,6 +174,10 @@ def main() -> None:
         raise SystemExit("VV_OWNER_DSN is required")
     if args.cmd == "migrate":
         print(json.dumps({"applied": apply_migrations(dsn)}))
+    elif args.cmd == "release":
+        applied = apply_migrations(dsn)
+        set_runtime_logins(dsn, os.environ["VV_APP_DSN"], os.environ["VV_WORKER_DSN"])
+        print(json.dumps({"applied": applied, "runtime_logins": "set"}))
     elif args.cmd == "dev-roles":
         if load_settings().is_non_production is False:
             raise SystemExit("dev-roles is only available in development/test/ci")

@@ -94,6 +94,14 @@ jobs:
         with: { node-version: "22", cache: npm, cache-dependency-path: packages/verify-client/package-lock.json }
       - run: npm ci && npx tsc --noEmit && npm test
 
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f services/api/Dockerfile -t verify-api . # built to prove it builds; not published
+      - run: docker build -f apps/web/Dockerfile -t verify-web .
+
   terraform:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -107,4 +115,5 @@ jobs:
       - run: terraform fmt -check -recursive
       - run: terraform -chdir=envs/staging init -backend=false -input=false
       - run: terraform -chdir=envs/staging validate
+      - run: terraform -chdir=envs/staging test # mocked provider: no account, no credentials
       - run: python3 -I policy_check.py

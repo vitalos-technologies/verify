@@ -24,6 +24,11 @@ rules = {
     "no long-lived access keys": "aws_iam_access_key" not in allsrc,
     "queues encrypted": allsrc.count("sqs_managed_sse_enabled   = true") + allsrc.count("sqs_managed_sse_enabled    = true") >= 2,
     "images by digest": "@sha256:" in allsrc,
+    "no secret values in code": "aws_secretsmanager_secret_version" not in allsrc,
+    "database owner only in the release task": allsrc.count("PGPASSWORD    =") == 1 and allsrc.count("VV_OWNER_DSN") == 1,
+    "tombstones locked": "aws_s3_bucket_object_lock_configuration" in allsrc,
+    "mock provider secret never set": "VV_DUMMY_PROVIDER_SECRET" not in allsrc and "VV_DEV_EXPOSE_CODES" not in allsrc,
+    "each task has its own roles": re.search(r'"\$\{var.name\}-\$\{each.key\}-runtime"', allsrc) is not None,
     "budget alerts 50/80/100": "[50, 80, 100]" in allsrc,
 }
 failed = [k for k, ok in rules.items() if not ok]

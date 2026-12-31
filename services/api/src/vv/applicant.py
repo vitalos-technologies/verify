@@ -14,6 +14,7 @@ from vv.db import Database
 from vv.domain.expectations import COMPARED
 from vv.errors import ApiError, conflict
 from vv.ids import new_id
+from vv.log import log
 from vv.providers.base import ProviderAdapter, ProviderUnavailable
 from vv.return_addresses import for_applicant
 from vv.service import audit, get_session, transition
@@ -222,19 +223,28 @@ class DummyMessenger:
         self.last_link = link
 
 
+class MessageNotSent(Exception):
+    """The mail service refused or could not be reached. Carries no address, code or link."""
+
+
 class SesMessenger:
     """Production email via Amazon SES (eu-west-2). Never logs addresses, codes or links."""
 
     def __init__(self, sender: str, client=None) -> None:
         if client is None:
             import boto3
-            client = boto3.client("sesv2", region_name="eu-west-2")
+            from botocore.config import Config
+            client = boto3.client("sesv2", region_name="eu-west-2", config=Config(
+                connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2}))
         self.sender, self.ses = sender, client
 
     def _send(self, address: str, subject: str, text: str) -> None:
-        self.ses.send_email(FromEmailAddress=self.sender, Destination={"ToAddresses": [address]},
-                            Content={"Simple": {"Subject": {"Data": subject},
-                                                "Body": {"Text": {"Data": text}}}})
+        try:
+            self.ses.send_email(FromEmailAddress=self.sender, Destination={"ToAddresses": [address]},
+                                Content={"Simple": {"Subject": {"Data": subject},
+                                                    "Body": {"Text": {"Data": text}}}})
+        except Exception as exc:  # noqa: BLE001 - the original error can hold the address
+            raise MessageNotSent(type(exc).__name__) from None
 
     def send_code(self, conn, channel: str, destination_hash: str, code: str, address: str = "") -> None:
         self._send(address, "Your verification code", f"Your code is {code}. It expires in 10 minutes.")
@@ -306,7 +316,12 @@ def send_contact_code(db: Database, ctx: ApplicantContext, pepper: bytes, messen
         conn.execute("INSERT INTO usage_events (tenant_id, id, session_id, ledger_key, charge_type, amount_minor) "
                      "VALUES (%s,%s,%s,%s,'message',%s)",
                      (ctx.tenant_id, new_id("use"), ctx.session_id, f"msg:{challenge_id}", MESSAGE_COST_MINOR))
-        messenger.send_code(conn, channel, dest_hash, code, dest)
+        try:
+            messenger.send_code(conn, channel, dest_hash, code, dest)
+        except MessageNotSent as exc:  # rolls back: no challenge, no cost, no used-up try
+            log("message.not_sent", session_id=ctx.session_id, error_type=str(exc))
+            raise ApiError(503, "messaging_unavailable", "The code could not be sent. Please try again in a few "
+                           "minutes.") from None
     return GENERIC_SENT
 
 

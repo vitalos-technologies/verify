@@ -65,14 +65,17 @@ def _evidence_dir(environment: str) -> Path:
     return SERVICE_ROOT / ".evidence-local"  # production uses VV_EVIDENCE_BUCKET (evidence.make_store)
 
 
-def load_settings() -> Settings:
+def load_settings(role: str = "app") -> Settings:
+    """role "worker" needs only VV_WORKER_DSN, so the worker never holds the API's database login (and vice versa)."""
     environment = _env("VV_ENV", "development")
     if environment not in ENVIRONMENTS:
         raise RuntimeError(f"VV_ENV must be one of {sorted(ENVIRONMENTS)}")
     app_dsn = _env("VV_APP_DSN")
     worker_dsn = _env("VV_WORKER_DSN", app_dsn)
+    if role == "worker":
+        app_dsn = app_dsn or worker_dsn
     if not app_dsn:
-        raise RuntimeError("VV_APP_DSN is required")
+        raise RuntimeError(f"VV_{role.upper()}_DSN is required")
     # Fixed, clearly-labelled development keys. Never valid outside development/test/ci.
     return Settings(
         environment=environment,
@@ -81,7 +84,8 @@ def load_settings() -> Settings:
         owner_dsn=_env("VV_OWNER_DSN"),
         data_key=_key("VV_DATA_KEY", environment, b"dev-only-data-key-not-a-secret!!"),
         hmac_pepper=_key("VV_HMAC_PEPPER", environment, b"dev-only-hmac-pepper-not-secret!"),
-        dummy_provider_secret=_key("VV_DUMMY_PROVIDER_SECRET", environment, b"dev-only-dummy-provider-secret!!"),
+        dummy_provider_secret=_key("VV_DUMMY_PROVIDER_SECRET", environment, b"dev-only-dummy-provider-secret!!")
+        if environment in _NON_PROD else b"",  # the mock does not exist outside development/test/ci
         hosted_base_url=_env("VV_HOSTED_BASE_URL", "http://localhost:8000") or "",
         coverage_path=Path(_env("VV_COVERAGE_PATH", str(SERVICE_ROOT / "config/coverage/registry.json")) or ""),
         evidence_dir=_evidence_dir(environment),

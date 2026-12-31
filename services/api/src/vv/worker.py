@@ -57,7 +57,7 @@ class Worker:
 
 
 def main() -> None:
-    worker = Worker(load_settings())
+    worker = Worker(load_settings(role="worker"))
     stopping = False
 
     def stop(*_: object) -> None:

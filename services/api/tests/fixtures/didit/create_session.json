@@ -1,0 +1,11 @@
+{
+  "session_id": "11111111-2222-4333-8444-555555555555",
+  "session_kind": "user",
+  "reused": false,
+  "session_number": 1,
+  "session_token": "synthetic-capture-token",
+  "url": "https://verify.didit.me/session/synthetic",
+  "status": "Not Started",
+  "workflow_id": "wf-synthetic",
+  "vendor_data": "att_synthetic"
+}

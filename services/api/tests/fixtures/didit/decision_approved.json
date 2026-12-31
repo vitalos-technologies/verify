@@ -1,0 +1,33 @@
+{
+  "session_id": "11111111-2222-4333-8444-555555555555",
+  "status": "Approved",
+  "workflow_id": "wf-synthetic",
+  "vendor_data": "att_synthetic",
+  "id_verifications": [
+    {
+      "node_id": "document",
+      "status": "Approved",
+      "document_type": "Passport",
+      "date_of_birth": "1990-01-01",
+      "expiration_date": "2090-01-01",
+      "warnings": []
+    }
+  ],
+  "face_matches": [
+    {
+      "node_id": "face",
+      "status": "Approved",
+      "score": 96.4,
+      "warnings": []
+    }
+  ],
+  "liveness_checks": [
+    {
+      "node_id": "live",
+      "status": "Approved",
+      "method": "PASSIVE",
+      "score": 92.41,
+      "warnings": []
+    }
+  ]
+}

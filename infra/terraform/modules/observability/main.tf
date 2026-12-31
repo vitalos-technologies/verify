@@ -17,7 +17,7 @@ resource "aws_kms_key" "logs" {
 data "aws_caller_identity" "current" {}
 
 resource "aws_cloudwatch_log_group" "app" {
-  for_each          = toset(["api", "worker", "web"])
+  for_each          = toset(["api", "worker", "web", "release"])
   name              = "/${var.name}/${each.key}"
   retention_in_days = 30
   kms_key_id        = aws_kms_key.logs.arn

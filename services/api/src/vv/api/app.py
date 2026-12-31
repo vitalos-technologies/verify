@@ -569,8 +569,12 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
             token, binding = signin.start_magic(conn, settings.data_key, body.email, body.tenant)
             if token:
                 link = f"{settings.console_base_url.rstrip('/')}/console/magic/callback?token={token}"
-                state.messenger.send_link(conn, crypto.keyed_hash(settings.hmac_pepper, "magic", body.email.lower()),
-                                          link, body.email.strip().lower())
+                try:
+                    state.messenger.send_link(conn, crypto.keyed_hash(settings.hmac_pepper, "magic",
+                                                                      body.email.lower()),
+                                              link, body.email.strip().lower())
+                except ap.MessageNotSent as exc:  # same answer as always: an error would show who has access
+                    log("message.not_sent", request_id=request.state.request_id, error_type=str(exc))
         response.set_cookie("vv_magic", binding, max_age=signin.MAGIC_TTL, path="/console/magic", httponly=True,
                             samesite="lax",
                             secure=not settings.is_non_production or settings.hosted_base_url.startswith("https"))

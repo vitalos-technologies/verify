@@ -1,0 +1,14 @@
+*
+!services/api/pyproject.toml
+!services/api/uv.lock
+!services/api/src
+!services/api/migrations
+!services/api/config
+!docs/spec/contracts
+!apps/web
+apps/web/node_modules
+apps/web/.next
+apps/web/e2e
+apps/web/test-results
+**/__pycache__
+**/.env*

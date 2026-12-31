@@ -1,0 +1,8 @@
+{
+  "event_id": "99999999-1111-4222-9333-444444444444",
+  "webhook_type": "status.updated",
+  "timestamp": 0,
+  "session_id": "11111111-2222-4333-8444-555555555555",
+  "status": "Approved",
+  "vendor_data": "att_synthetic"
+}

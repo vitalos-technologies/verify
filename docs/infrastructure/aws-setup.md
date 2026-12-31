@@ -363,7 +363,7 @@ aws sesv2 get-email-identity --email-identity <sending domain> --region eu-west-
 
 ## 8. Secrets Manager — what to create
 
-Create in **each** environment account separately (`--profile vv-staging`, then `vv-prod`). **Never reuse a staging value in production.** Generating values inside `$(…)` keeps them out of shell history; don't paste them into chat, tickets or docs.
+Terraform (`modules/secrets`) creates these secrets **empty** in each environment account; enter the values yourself with `put-secret-value`, first `--profile vv-staging`, then `vv-prod`. **Never reuse a staging value in production.** Generating values inside `$(…)` keeps them out of shell history; don't paste them into chat, tickets or docs.
 
 Key generator (32 random bytes, URL-safe base64 — matches `services/api/src/vv/config.py`):
 
@@ -375,32 +375,29 @@ ENV=staging   # then production
 
 | Secret name | What | How to create | Notes |
 |---|---|---|---|
-| `vv/$ENV/VV_DATA_KEY` | AES-256 key sealing evidence, webhook secrets, callback bodies | `aws secretsmanager create-secret --name vv/$ENV/VV_DATA_KEY --secret-string "$(gen_key)" --region eu-west-2` | **Losing it makes sealed evidence unreadable.** Rotation needs a re-seal job that is not built yet — don't rotate until it exists. |
+| `vv/$ENV/VV_DATA_KEY` | AES-256 key sealing evidence, expected dates of birth, webhook secrets, callback bodies | `aws secretsmanager put-secret-value --secret-id vv/$ENV/VV_DATA_KEY --secret-string "$(gen_key)" --region eu-west-2` | **Losing it makes sealed evidence unreadable.** Rotation needs a re-seal job that is not built yet — don't rotate until it exists. |
 | `vv/$ENV/VV_HMAC_PEPPER` | Pepper for API-key, email and code hashes | same, with `gen_key` | Changing it invalidates all API keys and contact hashes |
-| RDS master password | Database admin | **Created automatically** by RDS (`manage_master_user_password = true` in `modules/database`) | Used only for migrations/owner role |
-| `vv/$ENV/VV_APP_PASSWORD` | Runtime DB role `vv_app` password | `gen_pw` | App connects as `VV_APP_DSN=postgresql://vv_app:<pw>@<rds endpoint>:5432/<db name>`. The roles are created by the migration step; locally `vv-admin dev-roles` sets their passwords — [Engineering to confirm the production procedure] |
-| `vv/$ENV/VV_WORKER_PASSWORD` | Runtime DB role `vv_worker` password | `gen_pw` | `VV_WORKER_DSN` likewise |
-| `vv/$ENV/VV_APP_DSN`, `vv/$ENV/VV_WORKER_DSN` | Full connection strings | Build from the above + RDS endpoint (Terraform output) | Add `?sslmode=require` |
-| `vv/$ENV/VV_OWNER_DSN` | Migration/owner connection | From the RDS master secret | **Give only to the migration task, never to the API/worker** (IMP-08) |
+| RDS master password | Database owner | **Created and rotated by RDS** (`manage_master_user_password = true` in `modules/database`) | Only the release task reads it (IMP-08). Nothing to enter |
+| `vv/$ENV/VV_APP_DSN` | Connection string of the API | `postgresql://vv_app:<gen_pw>@<rds endpoint>:5432/verify?sslmode=require` | The release task (`vv-admin release`) gives the role this password; you never set it in the database |
+| `vv/$ENV/VV_WORKER_DSN` | Connection string of the worker | `postgresql://vv_worker:<another gen_pw>@<rds endpoint>:5432/verify?sslmode=require` | Likewise, with its own password |
 | `vv/$ENV/VV_OIDC_CLIENT_ID` and `vv/$ENV/VV_OIDC_CLIENT_SECRET` | Google sign-in for the console | Google Cloud console → APIs & Services → **OAuth consent screen** (internal/external, app name "Vitalos Verify") → **Credentials → Create OAuth client ID → Web application**. Authorised redirect URI: `<VV_CONSOLE_BASE_URL>/console/oidc/callback`. Copy ID and secret into the two secrets. | Issuer `VV_OIDC_ISSUER=https://accounts.google.com` (config, not secret). One client per environment. |
 | Supplier API key and webhook signing secret | Identity supplier | From the supplier dashboard after contracting | Names to be fixed when the real adapter is built [Engineering to confirm] |
 
-Plain configuration (ECS task environment, not secrets):
+Plain configuration. Terraform sets all of it in the task definitions; you only give the host name and the sender address:
 
 | Variable | Value |
 |---|---|
 | `VV_ENV` | `staging` or `production` (refuses mocks and dev routes) |
 | `VV_EVIDENCE_BUCKET` | Terraform output `bucket_name` from `modules/evidence_storage` |
 | `VV_EVIDENCE_KMS_KEY_ID` | Terraform output `kms_key_arn` from `modules/evidence_storage` |
-| `VV_TOMBSTONE_BUCKET` | **Gap:** no Terraform module creates the tombstone bucket yet. It must be a separate private, versioned, encrypted bucket **outside** database backups (IMP-18). Engineering to add before staging apply. |
+| `VV_TOMBSTONE_BUCKET` | Terraform output `tombstone_bucket_name` from `modules/evidence_storage`: a separate, versioned, encrypted bucket with object lock, outside database backups (IMP-18) |
 | `VV_OIDC_ISSUER` | `https://accounts.google.com` |
-| `VV_CONSOLE_BASE_URL` | e.g. `https://<console host>` |
-| `VV_HOSTED_BASE_URL` | e.g. `https://<applicant host>` |
-| Email sender (SES identity and from-address) | [Engineering to confirm variable name when the SES mailer is built; owner supplies the verified sender from §7] |
+| `VV_CONSOLE_BASE_URL`, `VV_HOSTED_BASE_URL` | `https://<host_name>`: one host name for the applicant pages, the console and the API |
+| `VV_EMAIL_FROM` | Terraform variable `email_from`, the verified sender from §7 |
 
 **Do not set** `VV_DUMMY_PROVIDER_SECRET` or `VV_DEV_EXPOSE_CODES` in staging/production — they are development-only.
 
-Wiring gap: `modules/compute` currently passes only the RDS master secret and `VV_ENV` to the task. Engineering must add the secrets and config above to the task definition before the first staging apply.
+Each task gets only the secrets it uses. `infra/terraform/README.md` gives the order of the first start.
 
 ## 9. Done checklist
 

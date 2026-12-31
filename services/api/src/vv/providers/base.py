@@ -19,6 +19,7 @@ class EventRejected(Exception):
 class AttemptHandle:
     provider_reference: str
     capture_token: str  # restricted to this capture session only; never a provider secret
+    capture_url: str | None = None  # supplier-hosted capture page, for adapters that have one
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ variable "azs" { type = list(string) }
 variable "enable_nat" {
   type        = bool
   default     = false
-  description = "NAT gateways cost money; leave off until egress to suppliers is approved."
+  description = "NAT gateways cost money. Tasks run without public addresses, so without one they cannot start (images, secrets, logs) or reach the supplier, Google sign-in, email or webhooks."
 }
 
 resource "aws_vpc" "this" {
@@ -73,6 +73,16 @@ resource "aws_route_table" "private" {
   }
 }
 
+data "aws_region" "current" {}
+
+# Evidence and tombstones stay on the AWS network and cost no NAT traffic.
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.this.id
+  service_name      = "com.amazonaws.${data.aws_region.current.name}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.private.id]
+}
+
 resource "aws_route_table_association" "private" {
   count          = length(var.azs)
   subnet_id      = aws_subnet.private[count.index].id
@@ -114,3 +124,4 @@ resource "aws_flow_log" "this" {
 output "vpc_id" { value = aws_vpc.this.id }
 output "private_subnet_ids" { value = aws_subnet.private[*].id }
 output "public_subnet_ids" { value = aws_subnet.public[*].id }
+output "cidr" { value = aws_vpc.this.cidr_block }
