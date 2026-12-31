@@ -599,6 +599,7 @@ def test_a_late_start_does_not_reopen_sent_photos(client, make_tenant, owner, mo
 
 def test_export_says_who_checked(client, case, reviewer):
     import csv
+    import re
     from datetime import UTC, datetime
     reviewer.look()
     reviewer.answer()
@@ -606,7 +607,7 @@ def test_export_says_who_checked(client, case, reviewer):
     text = o.get("/console/exports/verifications.csv", params={"period": f"{datetime.now(UTC):%Y-%m}"}).text
     row = next(csv.DictReader(io.StringIO(text)))
     assert (row["checked_by"], row["same_face"], row["face_match"], row["liveness"]) == ("person", "pass", "", "")
-    assert "1990" not in text
+    assert not re.search(r"\b1990\b", text)  # as a value; a random id may contain these digits
     o.__exit__(None, None, None)
 
 

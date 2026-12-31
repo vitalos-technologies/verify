@@ -10,6 +10,8 @@ from vv.log import log
 
 CANARY_EMAIL = "canary.zz.9f3a@synthetic.example"
 CANARY_REF = "CANARY-REF-7781"
+# Not digits only: the log line starts with a timestamp, which can contain any short number.
+CANARY_DOCUMENT = "CANARY-DOC-4402"
 
 
 def test_flow_logs_contain_no_canaries_tokens_or_keys(client, worker, make_tenant, settings, caplog):
@@ -30,9 +32,9 @@ def test_flow_logs_contain_no_canaries_tokens_or_keys(client, worker, make_tenan
 
 def test_logger_drops_non_allowlisted_fields(caplog):
     caplog.set_level(logging.INFO, logger="vv")
-    log("x", request_id="req_1", email=CANARY_EMAIL, document_number="123", raw_body="secret")
+    log("x", request_id="req_1", email=CANARY_EMAIL, document_number=CANARY_DOCUMENT, raw_body="secret")
     msg = caplog.records[-1].getMessage()
-    assert CANARY_EMAIL not in msg and "123" not in msg and "secret" not in msg
+    assert CANARY_EMAIL not in msg and CANARY_DOCUMENT not in msg and "secret" not in msg
     assert "dropped_fields" in msg
 
 
