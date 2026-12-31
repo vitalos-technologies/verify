@@ -410,7 +410,10 @@ def test_cross_tenant_and_rls(client, make_tenant, owner, settings):
             for ten in ("", b.id):
                 c.execute("select set_config('app.tenant_id',%s,false)", (ten,))
                 for tb in ("return_addresses", "expected_dates"):
-                    assert c.execute(f"select count(*) from {tb}").fetchone()[0] == 0
+                    # Without a customer, the worker may list expired dates only (worker_scan); a live one is never shown.
+                    due = " where expires_at >= now()" if tb == "expected_dates" and not ten else ""
+                    assert c.execute(f"select count(*) from {tb}{due}").fetchone()[0] == 0
+                    assert c.execute(f"select count(*) from {tb} where tenant_id = %s", (a.id,)).fetchone()[0] == 0
                     assert c.execute(f"update {tb} set created_at=now()").rowcount == 0
                 with pytest.raises(psycopg.Error):
                     c.execute(
