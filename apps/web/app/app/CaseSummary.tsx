@@ -9,7 +9,7 @@ import { con, type Session } from "@/lib/console";
 import { CHECK_LABEL, REASON_TEXT, RESULT_LABEL, RESULT_TONE } from "@/lib/labels";
 
 const ICON = { government_id: IdCard, face_match: ScanFace, liveness: ShieldCheck, email: Mail, phone: Mail, date_of_birth_match: CalendarCheck, minimum_age: Cake,
-  document_looks_genuine: IdCard, document_not_expired: CalendarCheck, same_face: ScanFace } as Record<string, typeof IdCard>;
+  document_looks_genuine: IdCard, document_not_expired: CalendarCheck, same_face: ScanFace, photos_as_asked: Camera } as Record<string, typeof IdCard>;
 
 export function CheckList({ s }: { s: Session }) {
   return (

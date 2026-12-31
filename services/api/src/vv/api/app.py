@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, date
 from typing import Annotated, Any, Literal
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import Body, Depends, FastAPI, Header, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
@@ -117,12 +118,24 @@ class ConsoleDecision(ReviewDecision):
     lock_version: int = Field(ge=1)
 
 
-class ByHandAnswers(Strict):
+class AppealAnswers(Strict):
     expected_revision: int = Field(ge=1)
-    lock_version: int = Field(ge=1)
     answers: dict[str, Literal["yes", "no", "cannot_tell"]] = Field(max_length=10)
     outcome: Literal["approved", "declined", "action_required"]
     reason: str = Field(min_length=10, max_length=1000)
+
+
+class ByHandAnswers(AppealAnswers):
+    lock_version: int = Field(ge=1)
+
+
+class ReviewAid(Strict):
+    """Typed by the reviewer from the document. Compared and dropped: never stored, logged or returned."""
+    kind: Literal["machine_lines", "driver_number", "licence_service"]
+    text: str = Field(default="", max_length=200, repr=False)
+    surname: str = Field(default="", max_length=100, repr=False)
+    given_names: str = Field(default="", max_length=100, repr=False)
+    agreed: bool | None = None
 
 
 class SecondReview(Strict):
@@ -303,6 +316,7 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
     def applicant_ctx(request: Request) -> ap.ApplicantContext:
         return ap.authenticate_applicant(db, request.cookies.get(APPLICANT_COOKIE))
 
+    photo_threads = CapacityLimiter(6)
     Api = Annotated[auth.Principal, Depends(api_principal)]
     Console = Annotated[auth.Principal, Depends(console_principal)]
     Applicant = Annotated[ap.ApplicantContext, Depends(applicant_ctx)]
@@ -516,12 +530,15 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
         count, reset = await run_in_threadpool(_count_request, db, f"photos:{ctx.session_id}")
         if count > by_hand.UPLOADS_PER_MINUTE:
             raise _too_many(reset)
+        if photo_threads.available_tokens <= 0:  # photos must never use up the threads of everything else
+            raise ApiError(503, "photos_busy", "Busy at the moment. Try again in a few seconds.", {"Retry-After": "5"})
         data = bytearray()
         async for chunk in request.stream():
             data += chunk
             if len(data) > MAX_BYTES:
                 raise ApiError(413, "photo_too_large", "This photo is too large. Take it again.")
-        return await run_in_threadpool(by_hand.add_photo, db, state.store, ctx, attempt_id, kind, bytes(data))
+        return await to_thread.run_sync(by_hand.add_photo, db, state.store, ctx, attempt_id, kind, bytes(data),
+                                        limiter=photo_threads)
 
     @app.post("/applicant/attempts/{attempt_id}/submitted")
     def applicant_submitted(attempt_id: str, ctx: Applicant):
@@ -768,6 +785,13 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
             return review.answer_by_hand(conn, principal.tenant_id, review_id, principal.actor_id, body.model_dump(),
                                          data_key=settings.data_key, request_id=request.state.request_id)
 
+    @app.post("/console/reviews/{review_id}/aids")
+    def console_review_aid(request: Request, review_id: str, principal: Console, body: ReviewAid):
+        principal.require("decisions:write")
+        with db.tenant_tx(principal.tenant_id) as conn:
+            return review.aid(conn, principal.tenant_id, review_id, principal.actor_id, body.model_dump(),
+                              data_key=settings.data_key, request_id=request.state.request_id)
+
     @app.post("/console/reviews/{review_id}/second-review")
     def console_second_review(request: Request, review_id: str, principal: Console, body: SecondReview):
         principal.require("decisions:write")
@@ -795,6 +819,14 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
         with db.tenant_tx(principal.tenant_id) as conn:
             return review.second_review_appeal(conn, principal.tenant_id, appeal_id, principal.actor_id,
                                                body.confirm, request.state.request_id)
+
+    @app.post("/console/appeals/{appeal_id}/answers")
+    def console_appeal_answers(request: Request, appeal_id: str, principal: Console, body: AppealAnswers):
+        """Check by hand: an appeal is decided by new answers from somebody else."""
+        principal.require("decisions:write")
+        with db.tenant_tx(principal.tenant_id) as conn:
+            return review.answer_appeal(conn, principal.tenant_id, appeal_id, principal.actor_id, body.model_dump(),
+                                        data_key=settings.data_key, request_id=request.state.request_id)
 
     @app.post("/console/appeals/{appeal_id}/resolve")
     def console_appeal_resolve(request: Request, appeal_id: str, principal: Console, body: AppealResolve):
@@ -977,7 +1009,8 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
         principal.require("sessions:read")
         with db.tenant_tx(principal.tenant_id) as conn:
             s = service.get_session(conn, principal.tenant_id, session_id)
-            by_hand_case = {"minimum_age": s["minimum_age"]} if s["provider"] == by_hand.ByHandCapture.name else None
+            by_hand_case = {"minimum_age": s["minimum_age"], "document_type": s["document_type"]} \
+                if s["provider"] == by_hand.ByHandCapture.name else None
             return {**service.session_view(conn, s), "by_hand": by_hand_case}
 
     # -------------------------------------------------------------- development-only routes

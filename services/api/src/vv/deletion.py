@@ -86,6 +86,9 @@ def request_deletion(conn, *, tenant_id: str, actor_id: str, body: dict, request
     for s in sessions:
         if s["state"] in CANCELLABLE:
             transition(conn, s, "cancelled", ["subject.deletion_requested"])
+        elif s["state"] == "review_required":
+            from vv.by_hand import close_without_photos
+            close_without_photos(conn, tenant_id, s["id"], "cancelled")
         for a in conn.execute("SELECT provider, provider_reference FROM attempts WHERE tenant_id = %s AND "
                               "session_id = %s AND provider_reference IS NOT NULL", (tenant_id, s["id"])):
             conn.execute("INSERT INTO deletion_supplier_targets (tenant_id, deletion_id, provider, provider_reference) "
@@ -132,6 +135,7 @@ def _block_access(conn, tenant_id: str, subject_id: str) -> list[str]:
 
 def _redact_primary(conn, tenant_id: str, subject_id: str, session_ids: list[str] | None = None, store=None) -> None:
     """Redacts by SUBJECT, so sessions created after the request are covered too (verifier finding D-B)."""
+    conn.execute("SELECT 1 FROM subjects WHERE tenant_id = %s AND id = %s FOR UPDATE", (tenant_id, subject_id))
     ids = _block_access(conn, tenant_id, subject_id)
     if store is not None:
         from vv.evidence import delete_for_sessions

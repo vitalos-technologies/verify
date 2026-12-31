@@ -4,11 +4,22 @@ Temitope approved every open owner item on 3 Dec 2026. This page lists, in order
 
 Tick each box here when done, or tell any agent and it will.
 
-## Order for a first pilot with the check by hand (31 Dec 2026)
+## A first pilot for about ten people, checked by hand (31 Dec 2026)
 
-The check by hand needs no supplier. For a few invited people the order is: §2 AWS, §4 Google sign-in, §5 DPIA, §6 security test, then an explicit yes to switch it on (IMP-35).
+One small server in London and one reviewer. No supplier, no email service and no separate AWS accounts. Do the steps in this order; each one stands on its own.
 
-Not needed for this route: §3 sender address (the policy asks for no email, and the console works with Google sign-in alone), and in §7 the supplier requests and the supplier agreement. They matter again when a supplier is chosen.
+- [ ] **1. AWS account.** Open <https://aws.amazon.com> → **Create an AWS Account**. You enter the card. Then sign in, open your name at the top right → **Security credentials** → **Assign MFA device**, and add your phone.
+- [ ] **2. Warning on cost.** Open <https://console.aws.amazon.com/billing/home#/budgets> → **Create budget** → **Use a template** → **Monthly cost budget**. Enter your limit and your email address.
+- [ ] **3. Google sign-in for the console.** Open <https://console.cloud.google.com/auth/clients> → create the project `vitalos-verify` → **Create client** → **Web application**. Redirect address: `https://<your address for Verify>/console/oidc/callback`. Keep the ID and the secret in your password manager; you enter them on the server later. Never paste them into a chat.
+- [ ] **4. Data protection.** Check the register entry at <https://www.gov.uk/data-protection-register-notify-ico-personal-data>. Fill in rows 1 to 3 of "Blanks for the owner" in `docs/compliance/DPIA.md`. Then ask a privacy adviser about the points under "Check by hand" in the same file.
+- [ ] **5. The reviewer.** Read <https://www.gov.uk/government/publications/recognising-fraudulent-identity-documents>. GOV.UK's guidance also asks for training by a specialist, in false documents and in impostors, every three years. Decide who reviews and book it.
+- [ ] **6. Security test.** Your rule of 3 Dec stands: an outside test before any real person's data. Say if a smaller test is enough for ten people.
+- [ ] **7. The server, when an agent says that its package is ready.** Open <https://lightsail.aws.amazon.com/ls/webapp/create/instance>, region **London (eu-west-2)**, **Linux/Unix**, **OS Only**, **Ubuntu 24.04**, the plan with 2 GB. Name it `verify-pilot`. An agent then gives you the commands. Point your address for Verify to it at your DNS provider.
+- [ ] **8. Your yes.** Only after steps 1 to 7: "switch on the check by hand for real people". Until then it stays off (IMP-35).
+
+**What engineering still has to do before step 7:** the package for one server (web address with a certificate, database, daily encrypted copy, storage of photos on the server's own disk, and the switch for the check by hand). It is not built, because it depends on your choice of this size.
+
+**Falls away for this size:** the supplier and its contract, the sender address (§3), the three AWS accounts and Terraform (§2), and the supplier requests (§7). They matter again when the pilot grows.
 
 ## 1. Branch protection (M02-T01), 5 minutes
 

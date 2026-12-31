@@ -6,12 +6,13 @@ The applicant browser is untrusted: an SDK "success" only moves the session to p
 
 from __future__ import annotations
 
+import json
 import secrets
 from dataclasses import dataclass
 
 from vv import crypto
 from vv.db import Database
-from vv.domain.by_hand import ONLY_BY_HAND, PROVIDER, photos_needed
+from vv.domain.by_hand import ONLY_BY_HAND, PROVIDER, new_prompts, photos_needed
 from vv.domain.expectations import COMPARED
 from vv.errors import ApiError, conflict
 from vv.ids import new_id
@@ -21,7 +22,7 @@ from vv.return_addresses import for_applicant
 from vv.service import audit, get_session, transition
 
 NOTICE_VERSION = "notice-synthetic-1"  # placeholder: real notices need controller-approved wording (M05)
-NOTICE_BY_HAND = "notice-synthetic-by-hand-1"  # says that a person looks at the photos; also a placeholder
+NOTICE_BY_HAND = "notice-synthetic-by-hand-2"  # says that a person looks at the photos; also a placeholder
 LINK_INVALID = ApiError(404, "link_invalid", "This link is invalid or has expired. Ask the requesting organisation "
                         "for a new link.")
 ACTIVE_FOR_CAPTURE = {"created", "in_progress", "action_required"}
@@ -94,7 +95,8 @@ def _photos(conn, session: dict) -> dict:
         return {}
     received = [r["kind"] for r in conn.execute(
         "SELECT e.kind FROM evidence e JOIN attempts a ON a.tenant_id = e.tenant_id AND a.id = e.attempt_id WHERE "
-        "e.tenant_id = %s AND e.session_id = %s AND e.deleted_at IS NULL AND a.state = 'capturing' ORDER BY e.kind",
+        "e.tenant_id = %s AND e.session_id = %s AND e.deleted_at IS NULL AND NOT e.replaced AND a.state = 'capturing' "
+        "ORDER BY e.kind",
         (session["tenant_id"], session["id"]))]
     return {"photos_needed": photos_needed(session["document_type"]), "photos_received": received}
 
@@ -183,10 +185,10 @@ def start_attempt(db: Database, ctx: ApplicantContext, provider: ProviderAdapter
                 conn.execute("UPDATE attempts SET state = 'superseded' WHERE tenant_id = %s AND id = %s "
                              "AND state <> 'completed'", (ctx.tenant_id, latest["id"]))
             attempt = conn.execute(
-                "INSERT INTO attempts (tenant_id, id, session_id, sequence, provider, state) "
-                "VALUES (%s,%s,%s,%s,%s,'creating') RETURNING *",
+                "INSERT INTO attempts (tenant_id, id, session_id, sequence, provider, prompts, state) "
+                "VALUES (%s,%s,%s,%s,%s,%s,'creating') RETURNING *",
                 (ctx.tenant_id, new_id("att"), ctx.session_id, (latest["sequence"] + 1) if latest else 1,
-                 s["provider"])).fetchone()
+                 s["provider"], json.dumps(new_prompts() if s["provider"] == PROVIDER else {}))).fetchone()
     # External call happens outside any database transaction; stable idempotency key = attempt id.
     try:
         handle = provider.create_attempt(session_id=ctx.session_id, attempt_id=attempt["id"],
@@ -199,8 +201,10 @@ def start_attempt(db: Database, ctx: ApplicantContext, provider: ProviderAdapter
                        "Your progress is saved; please try again shortly.") from None
     with db.tenant_tx(ctx.tenant_id) as conn:
         conn.execute("UPDATE attempts SET provider_reference = %s, state = 'capturing' WHERE tenant_id = %s "
-                     "AND id = %s", (handle.provider_reference, ctx.tenant_id, attempt["id"]))
-    return {"attempt_id": attempt["id"], "provider": provider.name, "capture_token": handle.capture_token}
+                     "AND id = %s AND state IN ('creating','error','capturing')",
+                     (handle.provider_reference, ctx.tenant_id, attempt["id"]))
+    return {"attempt_id": attempt["id"], "provider": provider.name, "capture_token": handle.capture_token,
+            **({"prompts": attempt["prompts"]} if attempt["prompts"] else {})}
 
 
 def mark_submitted(db: Database, ctx: ApplicantContext, attempt_id: str) -> dict:

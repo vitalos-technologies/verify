@@ -273,8 +273,9 @@ def test_another_try_brings_new_photos_and_new_answers(client, case, reviewer, o
 
 # ------------------------------------------------------------------ photos
 @pytest.mark.parametrize("document_type,needed", [
-    ("passport", ["document_front", "selfie"]), ("driving_licence", ["document_front", "document_back", "selfie"]),
-    ("identity_card", ["document_front", "document_back", "selfie"])])
+    ("passport", ["document_front", "document_tilted", "selfie"]),
+    ("driving_licence", ["document_front", "document_tilted", "document_back", "selfie"]),
+    ("identity_card", ["document_front", "document_tilted", "document_back", "selfie"])])
 def test_photos_needed_and_order_free(client, make_tenant, document_type, needed):
     t = make_tenant(policy=BY_HAND_POLICY)
     seen = open_link(client, start(client, t, document_type))
@@ -292,7 +293,7 @@ def test_photos_needed_and_order_free(client, make_tenant, document_type, needed
     assert put(client, attempt, "selfie").status_code == 409  # sent is sent
 
 
-def test_photo_is_sealed_rewritten_and_replaceable(client, make_tenant, owner):
+def test_photo_is_sealed_rewritten_and_replaceable(client, make_tenant, worker, owner):
     t = make_tenant(policy=BY_HAND_POLICY)
     created = start(client, t)
     open_link(client, created)
@@ -317,7 +318,8 @@ def test_photo_is_sealed_rewritten_and_replaceable(client, make_tenant, owner):
     assert not on_disk.startswith(b"\xff\xd8") and b"JFIF" not in on_disk
     assert put(client, attempt, "document_front", picture("blue")).status_code == 200
     old, new = rows()
-    assert old["deleted_at"] and not new["deleted_at"]
+    assert old["replaced"] and not new["replaced"]
+    drain(worker, 1)
     assert not store.exists(old["storage_key"]) and store.exists(new["storage_key"])
     from vv.evidence import list_for_session
     with client.app.state.vv.db.tenant_tx(t.id) as conn:  # a reviewer sees only the photo that counts
@@ -328,7 +330,8 @@ def test_photo_is_sealed_rewritten_and_replaceable(client, make_tenant, owner):
     (b"not a picture", "photo_invalid"), (b"\xff\xd8\xff\xe0broken", "photo_invalid"),
     (b"<svg xmlns='http://www.w3.org/2000/svg'/>", "photo_invalid"), (picture(fmt="GIF"), "photo_invalid"),
     (picture(fmt="TIFF"), "photo_invalid"), (picture()[:-400], None), (picture(size=(200, 900)), "photo_too_small"),
-    (picture(size=(6000, 5000)), "photo_too_large")])
+    (picture(size=(6000, 5000)), "photo_too_large"),
+    (picture(size=(300, 9000)), "photo_too_small")])
 def test_only_real_photos(client, make_tenant, owner, data, code):
     t = make_tenant(policy=BY_HAND_POLICY)
     open_link(client, start(client, t))
@@ -358,21 +361,28 @@ def test_photos_are_erased_with_the_person(client, case, worker, owner):
     t, sid = case
     rows = owner.execute("SELECT storage_key, expires_at - created_at AS kept FROM evidence WHERE session_id = %s",
                          (sid,)).fetchall()
-    assert len(rows) == 2 and {r["kept"].days for r in rows} == {30}
+    assert len(rows) == 3 and {r["kept"].days for r in rows} == {30}
     r = client.post("/v1/deletions", headers={**t.headers, **idem()}, json={
         "subject_id": "worker-ref-001", "reason": "Erasure", "controller_authorisation_reference": "C-1"})
     drain(worker, 2)
     assert not any(client.app.state.vv.store.exists(x["storage_key"]) for x in rows)
     state = client.get(f"/v1/deletions/{r.json()['id']}", headers=t.headers).json()
     assert state["pending_targets"] == ["backups"]  # no supplier to wait for
+    assert view(client, t, sid)["state"] == "cancelled"
 
 
 def test_nobody_can_answer_after_the_photos_expired(client, case, reviewer, worker, owner):
+    """The case ends as not decided and not charged, instead of waiting in the queue for ever."""
     reviewer.look()
     owner.execute("UPDATE evidence SET expires_at = now() - interval '1 second' WHERE session_id = %s", (case[1],))
-    assert reviewer.answer().json()["code"] == "evidence_unavailable"
     drain(worker, 1)
-    assert reviewer.answer().json()["code"] == "evidence_unavailable"
+    assert reviewer.answer().status_code == 409
+    assert view(client, *case)["state"] == "expired"
+    assert reviewer.b.get("/console/reviews").json()["items"] == []
+    ledger = owner.execute("SELECT sum(amount_minor) AS n FROM usage_events WHERE session_id = %s", (case[1],))
+    assert ledger.fetchone()["n"] == 0
+    r = client.post(f"/v1/verifications/{case[1]}/links", headers={**case[0].headers, **idem()})
+    assert r.json()["code"] == "check_already_submitted"
 
 
 # ------------------------------------------------------------------ off outside development
@@ -408,3 +418,272 @@ def test_append_only_answers(case, client, reviewer):
         conn.execute("SELECT set_config('app.tenant_id', %s, false)", (case[0].id,))
         with pytest.raises(psycopg.Error):
             conn.execute("UPDATE checks SET result = 'pass' WHERE session_id = %s", (case[1],))
+
+
+# ------------------------------------------------------------------ findings of the independent review
+def _progressive_bomb(scans: int = 3000) -> bytes:
+    data = picture(size=(5000, 5000), progressive=True)
+    last = data.rindex(b"\xff\xda")
+    return data[:-2] + data[last:-2] * scans + data[-2:]
+
+
+def test_a_file_made_to_keep_the_decoder_busy_is_stopped():
+    from time import monotonic
+
+    from vv import photo_decode, photos
+    from vv.errors import ApiError
+    start_ = monotonic()
+    with pytest.raises(ApiError):
+        photos.clean(_progressive_bomb())  # too many passes: refused before decoding
+    assert monotonic() - start_ < 3
+    assert _progressive_bomb(photo_decode.MAX_SCANS - 20).startswith(b"\xff\xd8")
+    assert photos.clean(picture(progressive=True)).startswith(b"\xff\xd8")
+
+
+def test_decoder_sees_no_secrets_and_busy_is_said(monkeypatch):
+    from vv import photos
+    from vv.errors import ApiError
+    seen = {}
+    real = photos.subprocess.run
+
+    def run(*a, **kw):
+        seen.update(kw)
+        return real(*a, **kw)
+    monkeypatch.setattr(photos.subprocess, "run", run)
+    photos.clean(picture())
+    assert seen["env"] == {} and seen["timeout"] <= 10
+    monkeypatch.setattr(photos._slots, "acquire", lambda timeout: False)
+    with pytest.raises(ApiError) as e:
+        photos.clean(picture())
+    assert (e.value.status, e.value.code) == (503, "photos_busy") and e.value.headers["Retry-After"]
+
+
+def test_16_bit_grey_and_damaged_camera_data():
+    from vv import photos
+    out = io.BytesIO()
+    Image.new("I;16", (900, 600), 30000).save(out, "PNG")
+    assert 100 < Image.open(io.BytesIO(photos.clean(out.getvalue()))).convert("L").getpixel((5, 5)) < 135
+    raw = picture()
+    broken = raw[:2] + b"\xff\xe1\x00\x14Exif\x00\x00II*\x00\xff\xff\xff\xff\x01\x02\x03\x04" + raw[2:]
+    assert photos.clean(broken).startswith(b"\xff\xd8")
+
+
+@pytest.fixture()
+def appeal(client, case, reviewer):
+    """The reviewer said "no" once and declined; an administrator holds the appeal."""
+    reviewer.look()
+    assert reviewer.answer("declined", same_face="no").status_code == 200
+    a = Reviewer(client, case[0], "administrator")
+    a.sid = case[1]
+    made = a.b.post(f"/console/verifications/{case[1]}/appeals", json={"summary": "It really is this person"}).json()
+    a.appeal = made["id"]
+    assert a.b.post(f"/console/appeals/{a.appeal}/claim").status_code == 200
+    yield a
+    a.b.__exit__(None, None, None)
+
+
+def _appeal_answers(a, outcome="approved", **changed):
+    revision = a.b.get(f"/console/verifications/{a.sid}").json()["revision"]
+    return a.b.post(f"/console/appeals/{a.appeal}/answers", json={
+        "expected_revision": revision, "outcome": outcome, "reason": "Looked at every photo again",
+        "answers": {**YES, **changed}})
+
+
+def test_an_appeal_cannot_approve_without_looking(client, case, appeal):
+    t, sid = case
+    v = view(client, t, sid)
+    for method in ("evidence_review", "alternative_method"):
+        r = appeal.b.post(f"/console/appeals/{appeal.appeal}/resolve", json={
+            "expected_revision": v["revision"], "outcome": "approved", "method": method,
+            "reason": "Trust me, it is fine", "evidence_ids": [v["checks"][0]["id"]]})
+        assert (r.status_code, r.json()["code"]) == (409, "answers_required")
+    assert _appeal_answers(appeal).json()["code"] == "evidence_not_seen"  # the first reviewer's look does not count
+    appeal.look()
+    assert _appeal_answers(appeal, same_face="cannot_tell").json()["code"] == "answers_do_not_allow"
+    assert _appeal_answers(appeal, "action_required").json()["code"] == "outcome_not_possible"
+    assert view(client, t, sid)["state"] == "declined"
+    assert _appeal_answers(appeal).status_code == 200
+    v = view(client, t, sid)
+    assert v["state"] == "approved" and {c["result"] for c in v["checks"]} == {"pass"}
+
+
+def test_an_appeal_can_be_turned_down(client, case, appeal):
+    v = view(client, *case)
+    r = appeal.b.post(f"/console/appeals/{appeal.appeal}/resolve", json={
+        "expected_revision": v["revision"], "outcome": "declined", "method": "evidence_review",
+        "reason": "The first answer was right", "evidence_ids": [v["checks"][0]["id"]]})
+    assert r.status_code == 200 and view(client, *case)["state"] == "declined"
+
+
+def test_all_yes_and_declined_does_not_become_an_open_door(client, case, reviewer):
+    reviewer.look()
+    assert reviewer.answer("declined").status_code == 200
+    a = Reviewer(client, case[0], "administrator")
+    v = view(client, *case)
+    made = a.b.post(f"/console/verifications/{case[1]}/appeals", json={"summary": "Please look again"}).json()
+    a.b.post(f"/console/appeals/{made['id']}/claim")
+    r = a.b.post(f"/console/appeals/{made['id']}/resolve", json={
+        "expected_revision": v["revision"], "outcome": "approved", "method": "evidence_review",
+        "reason": "All answers were yes", "evidence_ids": [v["checks"][0]["id"]]})
+    assert (r.status_code, r.json()["code"]) == (409, "answers_required")
+    a.b.__exit__(None, None, None)
+
+
+def test_a_photo_that_could_not_be_opened_was_not_seen(client, case, reviewer, monkeypatch):
+    store = client.app.state.vv.store
+    items = reviewer.look(photos=False) or reviewer.b.get(f"/console/verifications/{case[1]}/evidence").json()["items"]
+    real = store.get
+    monkeypatch.setattr(store, "get", lambda *a: (_ for _ in ()).throw(OSError("gone")))
+    with TestClient(client.app, raise_server_exceptions=False):
+        for i in items:
+            path = reviewer.b.post(f"/console/evidence/{i['id']}/reveal", json=WHY).json()["download_path"]
+            with pytest.raises(OSError):
+                reviewer.b.get(path)
+    monkeypatch.setattr(store, "get", real)
+    assert reviewer.answer().json()["code"] == "evidence_not_seen"
+
+
+def test_storage_trouble_leaves_no_orphan(client, make_tenant, owner, monkeypatch):
+    t = make_tenant(policy=BY_HAND_POLICY)
+    open_link(client, start(client, t))
+    attempt = client.post("/applicant/attempts").json()["attempt_id"]
+    store, kept = client.app.state.vv.store, []
+    real = store.put
+    monkeypatch.setattr(store, "put", lambda key, *a: (kept.append(key), real(key, *a)))
+    monkeypatch.setattr("vv.by_hand.live_photos", lambda *a: (_ for _ in ()).throw(OSError("database gone")))
+    with pytest.raises(OSError):
+        put(client, attempt, "selfie")
+    assert kept and not any(store.exists(k) for k in kept)
+    assert owner.execute("SELECT count(*) AS n FROM evidence WHERE attempt_id = %s", (attempt,)).fetchone()["n"] == 0
+
+
+def test_submit_and_deletion_at_the_same_time(client, make_tenant):
+    from concurrent.futures import ThreadPoolExecutor
+    t = make_tenant(policy=BY_HAND_POLICY)
+    with TestClient(client.app, raise_server_exceptions=False) as api, ThreadPoolExecutor(2) as pool:
+        for i in range(25):
+            ref = f"race-{i}"
+            with TestClient(client.app, raise_server_exceptions=False) as person:
+                open_link(person, start(client, t, ref=ref))
+                attempt = person.post("/applicant/attempts").json()["attempt_id"]
+                with client.app.state.vv.db.tenant_tx(t.id) as conn:
+                    from vv import evidence
+                    sid = conn.execute("SELECT session_id FROM attempts WHERE id = %s", (attempt,)).fetchone()
+                    for kind in ("document_front", "document_tilted", "selfie"):
+                        evidence.store(conn, client.app.state.vv.store, tenant_id=t.id, session_id=sid["session_id"],
+                                       attempt_id=attempt, kind=kind, data=b"x", content_type="image/jpeg")
+                sent = pool.submit(person.post, f"/applicant/attempts/{attempt}/submitted")
+                gone = pool.submit(api.post, "/v1/deletions", headers={**t.headers, **idem()}, json={
+                    "subject_id": ref, "reason": "Erasure", "controller_authorisation_reference": "C-1"})
+                assert gone.result().status_code == 202, gone.result().text
+                assert sent.result().status_code in (200, 401, 409), sent.result().text
+            assert view(client, t, sid["session_id"])["state"] == "cancelled"
+
+
+def test_a_late_start_does_not_reopen_sent_photos(client, make_tenant, owner, monkeypatch):
+    from vv.by_hand import ByHandCapture
+    t = make_tenant(policy=BY_HAND_POLICY)
+    open_link(client, start(client, t))
+    attempt = client.post("/applicant/attempts").json()["attempt_id"]
+    for kind in ("document_front", "document_tilted", "selfie"):
+        put(client, attempt, kind)
+    real = ByHandCapture.create_attempt
+
+    def slow(self, **kw):
+        assert client.post(f"/applicant/attempts/{attempt}/submitted").status_code == 200
+        return real(self, **kw)
+    monkeypatch.setattr(ByHandCapture, "create_attempt", slow)
+    client.post("/applicant/attempts")
+    assert owner.execute("SELECT state FROM attempts WHERE id = %s", (attempt,)).fetchone()["state"] == "completed"
+
+
+def test_export_says_who_checked(client, case, reviewer):
+    import csv
+    from datetime import UTC, datetime
+    reviewer.look()
+    reviewer.answer()
+    o = _browser(client.app, case[0].id, case[0].owner_subject)
+    text = o.get("/console/exports/verifications.csv", params={"period": f"{datetime.now(UTC):%Y-%m}"}).text
+    row = next(csv.DictReader(io.StringIO(text)))
+    assert (row["checked_by"], row["same_face"], row["face_match"], row["liveness"]) == ("person", "pass", "", "")
+    assert "1990" not in text
+    o.__exit__(None, None, None)
+
+
+# ------------------------------------------------------------------ prompts (IMP-36)
+def test_prompts_change_and_the_reviewer_sees_them(client, make_tenant):
+    t = make_tenant(policy=BY_HAND_POLICY)
+    seen = []
+    for i in range(12):
+        with TestClient(client.app) as person:
+            created = start(client, t, ref=f"p{i}")
+            opened = open_link(person, created)
+            assert "prompts" not in str(opened)  # shown only when the camera is opened
+            a = person.post("/applicant/attempts").json()
+            assert person.post("/applicant/attempts").json()["prompts"] == a["prompts"]  # a reload changes nothing
+            assert set(a["prompts"]) == {"document_tilted", "selfie"}
+            seen.append(str(a["prompts"]))
+    assert len(set(seen)) > 6
+    r = Reviewer(client, t)
+    with TestClient(client.app) as person:
+        created = start(client, t, ref="shown")
+        open_link(person, created)
+        asked = person.post("/applicant/attempts").json()["prompts"]
+        send(person)
+    r.claim(created["session"]["id"])
+    shown = {i["kind"]: i["prompt"] for i in r.look()}
+    assert shown == {"document_front": None, **asked}
+    r.b.__exit__(None, None, None)
+
+
+# ------------------------------------------------------------------ help with the text (IMP-37, IMP-38)
+def _aid(r, **body):
+    return r.b.post(f"/console/reviews/{r.review['id']}/aids", json=body)
+
+
+def test_machine_lines_help_and_nothing_typed_is_kept(client, case, reviewer, owner, caplog):
+    import logging
+
+    from test_document_text import passport
+    from test_expectations import _dump
+    caplog.set_level(logging.INFO, logger="vv")
+    body = {"kind": "machine_lines", "text": passport(surname="CANARYSON", number="CN7654321"),
+            "surname": "Canaryson", "given_names": "Anna Maria"}
+    r = _aid(reviewer, **body)
+    assert r.status_code == 200 and set(r.json()["findings"].values()) == {"agrees"}
+    wrong = _aid(reviewer, **{**body, "text": passport(surname="CANARYSON", birth="850505", number="CN7654321")})
+    assert wrong.json()["findings"]["date_of_birth"] == "look_again"
+    bad = _aid(reviewer, **{**body, "text": "CANARYSON"})
+    assert (bad.status_code, bad.json()["code"]) == (422, "text_unreadable")
+    assert view(client, *case)["state"] == "review_required"  # it decides nothing
+    everything = _dump(owner, case[0].id) + "\n".join(m.getMessage() for m in caplog.records) + r.text + bad.text
+    for typed in ("CANARYSON", "Canaryson", "CN7654321", "900101", "Anna Maria"):
+        assert typed not in everything
+    audits = [a["reason"] for a in owner.execute("SELECT reason FROM audit_events WHERE object_id = %s AND action = "
+                                                 "'review.aid.machine_lines' ORDER BY created_at", (case[1],))]
+    assert audits == ["agrees", "look_again"]
+    assert _aid(reviewer, kind="driver_number", text="MORGA705116SM9IJ").json()["code"] == "aid_not_applicable"
+    assert _aid(reviewer, kind="licence_service", agreed=True).json()["code"] == "aid_not_applicable"
+
+
+def test_licence_help_and_the_official_record(client, make_tenant, owner):
+    t = make_tenant(policy=BY_HAND_POLICY)
+    created = start(client, t, "driving_licence")
+    open_link(client, created)
+    send(client)
+    r = Reviewer(client, t)
+    assert r.b.post("/console/reviews/rev_x/aids", json={"kind": "licence_service", "agreed": True}).status_code == 404
+    r.claim(created["session"]["id"])
+    out = _aid(r, kind="driver_number", text="MORGA951010SM9IJ", surname="Morgan", given_names="Sarah Meredyth")
+    assert out.json() == {"findings": {"surname": "agrees", "date_of_birth": "agrees", "initials": "agrees"}}
+    assert _aid(r, kind="licence_service").json()["code"] == "aid_incomplete"
+    for agreed, finding in ((True, "agrees"), (False, "look_again")):
+        assert _aid(r, kind="licence_service", agreed=agreed).json() == {"findings": {"official_record": finding}}
+    assert _aid(r, kind="machine_lines", text="x").json()["code"] == "aid_not_applicable"
+    from test_expectations import _dump
+    assert "MORGA" not in _dump(owner, t.id)
+    other = Reviewer(client, t, "administrator")
+    other.review = r.review
+    assert _aid(other, kind="licence_service", agreed=True).json()["code"] == "lease_required"
+    for b in (r.b, other.b):
+        b.__exit__(None, None, None)

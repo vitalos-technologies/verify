@@ -102,14 +102,18 @@ def _aad(tenant_id: str, evidence_id: str) -> bytes:
     return f"{tenant_id}|{evidence_id}".encode()
 
 
+def storage_key(tenant_id: str, session_id: str, evidence_id: str) -> str:
+    return f"{tenant_id}/{session_id}/{evidence_id}"
+
+
 def store(conn, store_: LocalSealedStore, *, tenant_id: str, session_id: str, attempt_id: str, kind: str,
-          data: bytes, content_type: str) -> str | None:
+          data: bytes, content_type: str, evidence_id: str | None = None) -> str | None:
     if conn.execute("SELECT 1 FROM evidence WHERE tenant_id = %s AND attempt_id = %s AND kind = %s "
-                    "AND deleted_at IS NULL",
+                    "AND deleted_at IS NULL AND NOT replaced",
                     (tenant_id, attempt_id, kind)).fetchone():
         return None  # idempotent across duplicate provider events
-    evidence_id = new_id("evd")
-    key = f"{tenant_id}/{session_id}/{evidence_id}"
+    evidence_id = evidence_id or new_id("evd")
+    key = storage_key(tenant_id, session_id, evidence_id)
     store_.put(key, data, _aad(tenant_id, evidence_id))
     conn.execute("INSERT INTO evidence (tenant_id, id, session_id, attempt_id, kind, storage_key, digest, "
                  "content_type, size_bytes, expires_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s, "
@@ -121,14 +125,15 @@ def store(conn, store_: LocalSealedStore, *, tenant_id: str, session_id: str, at
 
 def list_for_session(conn, tenant_id: str, session_id: str) -> list[dict]:
     return [{"id": r["id"], "kind": r["kind"], "available": r["deleted_at"] is None and not r["blocked"],
-             "expires_at": r["expires_at"].strftime("%Y-%m-%dT%H:%M:%SZ")}
+             "expires_at": r["expires_at"].strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "taken_at": r["created_at"].strftime("%Y-%m-%dT%H:%M:%SZ"), "prompt": (r["prompts"] or {}).get(r["kind"])}
             for r in conn.execute(
-                "SELECT e.*, s.evidence_access_blocked_at IS NOT NULL AS blocked FROM evidence e JOIN sessions s "
-                "ON s.tenant_id = e.tenant_id AND s.id = e.session_id WHERE e.tenant_id = %s AND e.session_id = %s "
+                "SELECT e.*, a.prompts, s.evidence_access_blocked_at IS NOT NULL AS blocked FROM evidence e JOIN "
+                "attempts a ON a.tenant_id = e.tenant_id AND a.id = e.attempt_id JOIN sessions s ON "
+                "s.tenant_id = e.tenant_id AND s.id = e.session_id WHERE e.tenant_id = %s AND e.session_id = %s "
                 # A photo that the applicant took again before sending was never part of the case.
-                "AND NOT (e.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM evidence n WHERE n.tenant_id = "
-                "e.tenant_id AND n.attempt_id = e.attempt_id AND n.kind = e.kind AND n.created_at > e.created_at)) "
-                "ORDER BY e.created_at", (tenant_id, session_id))]
+                "AND NOT e.replaced ORDER BY a.sequence, array_position(ARRAY['document_front','document_tilted', "
+                "'document_back','selfie'], e.kind)", (tenant_id, session_id))]
 
 
 def _download_token(secret: bytes, tenant_id: str, evidence_id: str, member: str, exp: int) -> str:
@@ -192,8 +197,10 @@ def download(db: Database, store_: LocalSealedStore, *, secret: bytes, tenant_id
                          (tenant_id, evidence_id)).fetchone()
         if e is None or e["deleted_at"] is not None or e["evidence_access_blocked_at"] is not None:
             raise ApiError(410, "evidence_unavailable", "This evidence has been deleted or access is blocked.")
+    data = store_.get(e["storage_key"], _aad(tenant_id, evidence_id))
+    with db.tenant_tx(tenant_id) as conn:  # recorded only once there is something to see
         audit(conn, tenant_id, "console", member, "evidence.download", "evidence", evidence_id, request_id=request_id)
-    return store_.get(e["storage_key"], _aad(tenant_id, evidence_id)), e["content_type"]
+    return data, e["content_type"]
 
 
 def delete_for_sessions(conn, store_: LocalSealedStore, tenant_id: str, session_ids: list[str]) -> int:
@@ -208,7 +215,7 @@ def delete_for_sessions(conn, store_: LocalSealedStore, tenant_id: str, session_
 def expire(worker_db: Database, store_: LocalSealedStore, limit: int = 200) -> int:
     with worker_db.system_tx() as conn:
         rows = list(conn.execute("SELECT tenant_id, id FROM evidence WHERE deleted_at IS NULL AND expires_at < now() "
-                                 "LIMIT %s", (limit,)))
+                                 "ORDER BY random() LIMIT %s", (limit,)))  # held rows cannot block the others
     n = 0
     for r in rows:
         with worker_db.tenant_tx(r["tenant_id"]) as conn:
@@ -224,12 +231,17 @@ def expire(worker_db: Database, store_: LocalSealedStore, limit: int = 200) -> i
             conn.execute("UPDATE evidence SET deleted_at = now() WHERE tenant_id = %s AND id = %s",
                          (r["tenant_id"], r["id"]))
             n += 1
+        if not e["replaced"]:
+            from vv.by_hand import close_without_photos
+            with worker_db.tenant_tx(r["tenant_id"]) as conn:
+                close_without_photos(conn, r["tenant_id"], e["session_id"], "expired")
     return n
 
 
 EXPORT_COLUMNS = ["case_reference", "verification_id", "state", "decision_revision", "decision_outcome",
                   "decision_method", "government_id", "face_match", "liveness", "email", "created_at",
-                  "evidence_refs", "date_of_birth_match", "minimum_age"]
+                  "evidence_refs", "date_of_birth_match", "minimum_age", "document_looks_genuine",
+                  "document_not_expired", "same_face", "photos_as_asked", "checked_by"]
 
 
 def export_csv(conn, tenant_id: str, period: str) -> str:
@@ -242,6 +254,7 @@ def export_csv(conn, tenant_id: str, period: str) -> str:
         "method FROM decisions WHERE tenant_id = s.tenant_id AND session_id = s.id ORDER BY revision DESC LIMIT 1) d "
         "ON true WHERE s.tenant_id = %s AND to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM') = %s "
         "ORDER BY s.created_at", (tenant_id, period))
+    from vv.domain.by_hand import ONLY_BY_HAND, PROVIDER
     from vv.service import latest_checks
     for s in rows:
         checks = {c["type"]: c["result"] for c in latest_checks(conn, tenant_id, s["id"])}
@@ -251,7 +264,8 @@ def export_csv(conn, tenant_id: str, period: str) -> str:
                     s["method"] or "", checks.get("government_id", ""), checks.get("face_match", ""),
                     checks.get("liveness", ""), checks.get("email", ""),
                     s["created_at"].strftime("%Y-%m-%dT%H:%M:%SZ"), " ".join(refs),
-                    checks.get("date_of_birth_match", ""), checks.get("minimum_age", "")])
+                    checks.get("date_of_birth_match", ""), checks.get("minimum_age", ""),
+                    *(checks.get(t, "") for t in ONLY_BY_HAND), "person" if s["provider"] == PROVIDER else "machine"])
     return out.getvalue()
 
 

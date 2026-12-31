@@ -254,6 +254,7 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
               <li><ShieldCheck size={22} aria-hidden /> {byHand ? <>A person checks your photos for {org}</> : <>Checked by a verification provider for {org}</>}</li>
               <li><Clock size={22} aria-hidden /> Deleted after {org}&apos;s retention period</li>
               <li><FileText size={22} aria-hidden /> Not a right-to-work check</li>
+              {byHand && view.document.type === "driving_licence" && <li><IdCard size={22} aria-hidden /> A licence check code is optional and also shows your penalty points and vehicles</li>}
             </ul>
             <label className="check" htmlFor="notice-read">
               <input id="notice-read" type="checkbox" checked={noticeRead} onChange={(e) => setNoticeRead(e.target.checked)}

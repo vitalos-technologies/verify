@@ -95,12 +95,13 @@ Before a document was checked, the reason is `evidence.missing`. "No" and "not k
 
 With `"policy_id": "adult_identity_by_hand"`, a person checks the photos instead of a supplier. The request stays the same, and so do `date_of_birth_match` and `minimum_age`.
 
-- The applicant sends a photo of the document (both sides, except for a passport) and one of their face.
-- The verification always goes to `review_required`. A reviewer opens every photo and answers each question; one reviewer is enough. Only five times "yes" can be approved.
-- The other three checks have their own names, because they are a person's opinion: `document_looks_genuine`, `document_not_expired`, `same_face`. Every answer carries `"made_by": "person"`.
+- The applicant takes photos in the page: the document flat, the same side tilted, the back (except for a passport) and their face. Two of them ask for something that changes every time, such as a number on paper. There is no upload from the gallery.
+- The verification always goes to `review_required`. A reviewer opens every photo and answers each question; one reviewer is enough. Only six times "yes" can be approved.
+- The other four checks have their own names, because they are a person's opinion: `document_looks_genuine`, `document_not_expired`, `same_face`, `photos_as_asked`. Every answer carries `"made_by": "person"`.
 - Expect hours or days, not seconds: ask every 5 minutes at most.
+- If nobody answers within 30 days, the photos are erased and the verification ends as `expired`, without a charge.
 
-**What it can't do.** It doesn't reliably spot a good forgery, a photo of a photo or a borrowed document. It has no liveness check. Don't treat it as equal to `adult_identity`.
+**What it can't do.** It doesn't reliably spot a good forgery, a photo of a photo, an old photo or a borrowed document. A browser can't prove when a photo was taken. It has no liveness check. Don't treat it as equal to `adult_identity`.
 
 **It is off outside development**, and only made-up documents are allowed.
 

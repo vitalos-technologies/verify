@@ -84,11 +84,13 @@ Customer creates request  →  Applicant opens link  →  Notice (+ consent if c
 
 ### Check by hand (built, switched off; synthetic documents only)
 
-Alternative to steps 6 to 8, without a supplier: the applicant sends photos of the document and of their face; a reviewer compares them by eye and answers five questions. No face template, score or other machine comparison is made. Points for the adviser before it is switched on:
+Alternative to steps 6 to 8, without a supplier: the applicant sends photos of the document and of their face; a reviewer compares them by eye and answers six questions. No face template, score or other machine comparison is made. Points for the adviser before it is switched on:
 
 - whether comparing photos by eye is outside Article 9, as no biometric template is made;
 - who reviews, where they work and how they are trained;
 - what happens to the photos when a document shows someone under 18: at present they stay for the normal 30 days;
+- the optional official licence record, where the reviewer also sees penalty points and vehicles;
+- how somebody who can't follow a request for a photo (for example raised fingers) gets another way;
 - that approval rests on one person's judgement, with an appeal to another.
 
 ### Tenant isolation

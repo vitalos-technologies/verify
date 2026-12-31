@@ -116,6 +116,16 @@ def answer_by_hand(conn, tenant_id: str, review_id: str, member: str, body: dict
     return {"review": {**_out(r), "status": "closed"}, "session": session}
 
 
+def aid(conn, tenant_id: str, review_id: str, member: str, body: dict, *, data_key: bytes, request_id: str) -> dict:
+    """Help with the text on a document, for the reviewer who holds the case. It decides nothing."""
+    from vv.by_hand import compare_text
+    r = _review(conn, tenant_id, review_id)
+    if r["status"] != "claimed" or r["assignee"] != member or not r["leased"]:
+        raise conflict("lease_required", "Claim the case (or renew your claim) before deciding.")
+    return compare_text(conn, data_key=data_key, tenant_id=tenant_id, review=r, member=member, body=body,
+                        request_id=request_id)
+
+
 def second_review(conn, tenant_id: str, review_id: str, member: str, confirm: bool, request_id: str) -> dict:
     r = _review(conn, tenant_id, review_id)
     if r["status"] != "awaiting_second_review":
@@ -207,6 +217,8 @@ def resolve_appeal(conn, tenant_id: str, appeal_id: str, member: str, body: dict
     if body["outcome"] == "approved" and body["method"] == "alternative_method":
         # High-impact override needs a second, different reviewer here too (D-D).
         s0 = get_session(conn, tenant_id, a["session_id"])
+        if s0["provider"] == PROVIDER:
+            raise conflict("answers_required", "This verification is checked by hand. Answer the questions instead.")
         if s0["version"] != body["expected_revision"]:
             raise conflict("revision.stale", "The verification changed since you loaded it; reload and retry.")
         a = conn.execute("UPDATE appeals SET status = 'awaiting_second_review', proposal = %s, proposed_by = %s "
@@ -237,12 +249,36 @@ def second_review_appeal(conn, tenant_id: str, appeal_id: str, member: str, conf
     return out
 
 
+def answer_appeal(conn, tenant_id: str, appeal_id: str, member: str, body: dict, *, data_key: bytes,
+                  request_id: str) -> dict:
+    """Appeal against a check by hand: somebody else looks at everything again and answers again."""
+    from vv.by_hand import store_answers
+    a = conn.execute("SELECT * FROM appeals WHERE tenant_id = %s AND id = %s FOR UPDATE",
+                     (tenant_id, appeal_id)).fetchone()
+    if a is None:
+        raise not_found()
+    if a["status"] != "claimed" or a["assignee"] != member:
+        raise conflict("claim_required", "Claim the appeal before resolving it.")
+    if body["outcome"] == "action_required":
+        raise ApiError(422, "outcome_not_possible", "An appeal ends with approve or decline.")
+    s = get_session(conn, tenant_id, a["session_id"], for_update=True)
+    if s["version"] != body["expected_revision"]:
+        raise conflict("revision.stale", "The verification changed since you loaded it; reload and retry.")
+    ids = store_answers(conn, data_key=data_key, tenant_id=tenant_id, session=s, source=appeal_id, member=member,
+                        answers=body["answers"], outcome=body["outcome"], request_id=request_id)
+    return _apply_appeal(conn, tenant_id, a, member, {
+        "expected_revision": body["expected_revision"], "outcome": body["outcome"], "reason": body["reason"],
+        "method": "evidence_review", "evidence_ids": ids}, request_id, answered_by_hand=True)
+
+
 def _apply_appeal(conn, tenant_id: str, a: dict, member: str, body: dict, request_id: str,
-                  second_reviewer: str | None = None) -> dict:
+                  second_reviewer: str | None = None, answered_by_hand: bool = False) -> dict:
     appeal_id = a["id"]
     s = get_session(conn, tenant_id, a["session_id"], for_update=True)
     if s["version"] != body["expected_revision"]:
         raise conflict("revision.stale", "The verification changed since you loaded it; reload and retry.")
+    if s["provider"] == PROVIDER and body["outcome"] == "approved" and not answered_by_hand:
+        raise conflict("answers_required", "This verification is checked by hand. Answer the questions instead.")
     checks = latest_checks(conn, tenant_id, s["id"])
     if not set(body["evidence_ids"]) <= {c["id"] for c in checks}:
         raise ApiError(422, "evidence_unknown", "Evidence references must belong to this verification.")

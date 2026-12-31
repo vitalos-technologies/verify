@@ -29,7 +29,8 @@
           "minimum_age",
           "document_looks_genuine",
           "document_not_expired",
-          "same_face"
+          "same_face",
+          "photos_as_asked"
         ]
       },
       "minItems": 1,

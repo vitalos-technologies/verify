@@ -26,7 +26,8 @@ TRANSITIONS: dict[str, set[str]] = {
     "processing": {"approved", "declined", "review_required", "action_required", "error", "expired"},
     "error": {"processing", "expired"},
     "action_required": {"in_progress", "expired", "cancelled"},
-    "review_required": {"approved", "declined", "action_required"},
+    # expired/cancelled: only a check by hand whose photos are gone (by_hand.close_without_photos).
+    "review_required": {"approved", "declined", "action_required", "expired", "cancelled"},
     # Only through create_link: the link ran out before any check was submitted, or while a retry was open (IMP-24).
     "expired": {"created", "in_progress", "action_required"},
 }
@@ -438,6 +439,10 @@ def retries_left(conn, session: dict) -> bool:
 def get_session(conn, tenant_id: str, session_id: str, *, for_update: bool = False) -> dict:
     sql = "SELECT * FROM sessions WHERE tenant_id = %s AND id = %s"
     if for_update:
+        # Always the subject before the session, as a deletion does. A second change of the same session makes
+        # PostgreSQL lock the subject as well, and in the other order that is a deadlock.
+        conn.execute("SELECT 1 FROM subjects WHERE tenant_id = %s AND id = (SELECT subject_id FROM sessions WHERE "
+                     "tenant_id = %s AND id = %s) FOR KEY SHARE", (tenant_id, tenant_id, session_id))
         sql += " FOR UPDATE"
     row = conn.execute(sql, (tenant_id, session_id)).fetchone()
     if row is None:

@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from vv import evidence, expected_dates, photos
 from vv.db import Database
 from vv.domain.by_hand import ANSWERS, QUESTIONS, REVIEWER, contradicts, is_by_hand, photos_needed
+from vv.domain.document_text import AGREES, LOOK_AGAIN, NOT_COMPARED, Unreadable, driver_number, machine_lines
 from vv.domain.expectations import DATE_OF_BIRTH, age_on
 from vv.errors import ApiError, conflict, not_found
 from vv.ids import new_id
@@ -20,7 +21,9 @@ from vv.service import (
     evaluate_and_record,
     get_session,
     record_review_decision,
+    release_reservation,
     required_checks,
+    transition,
 )
 
 UPLOADS_PER_MINUTE = 12
@@ -46,9 +49,10 @@ def _policy(conn, session: dict) -> dict:
 
 
 def live_photos(conn, tenant_id: str, attempt_id: str) -> dict[str, str]:
+    """The photos that count. They stay until the worker erases them, which it doesn't do while a hold applies."""
     return {r["kind"]: r["id"] for r in conn.execute(
         "SELECT id, kind FROM evidence WHERE tenant_id = %s AND attempt_id = %s AND deleted_at IS NULL "
-        "AND expires_at > now()", (tenant_id, attempt_id))}
+        "AND NOT replaced", (tenant_id, attempt_id))}
 
 
 def _open_attempt(conn, ctx, attempt_id: str) -> dict:
@@ -69,16 +73,23 @@ def add_photo(db: Database, store, ctx, attempt_id: str, kind: str, data: bytes)
         if kind not in photos_needed(s["document_type"]):
             raise not_found()
     jpeg = photos.clean(data)
-    with db.tenant_tx(ctx.tenant_id) as conn:
-        s = _open_attempt(conn, ctx, attempt_id)
-        old = conn.execute("UPDATE evidence SET deleted_at = now() WHERE tenant_id = %s AND attempt_id = %s AND "
-                           "kind = %s AND deleted_at IS NULL RETURNING storage_key",
-                           (ctx.tenant_id, attempt_id, kind)).fetchone()
-        evidence.store(conn, store, tenant_id=ctx.tenant_id, session_id=ctx.session_id, attempt_id=attempt_id,
-                       kind=kind, data=jpeg, content_type="image/jpeg")
-        if old:
-            store.delete(old["storage_key"])
-        have = live_photos(conn, ctx.tenant_id, attempt_id)
+    added: str | None = None
+    try:
+        with db.tenant_tx(ctx.tenant_id) as conn:
+            s = _open_attempt(conn, ctx, attempt_id)
+            # The object of an earlier try is erased by the worker, so a storage failure cannot leave one behind.
+            conn.execute("UPDATE evidence SET replaced = true, expires_at = now() WHERE tenant_id = %s AND "
+                         "attempt_id = %s AND kind = %s AND deleted_at IS NULL AND NOT replaced",
+                         (ctx.tenant_id, attempt_id, kind))
+            evidence_id = new_id("evd")
+            added = evidence.storage_key(ctx.tenant_id, ctx.session_id, evidence_id)
+            evidence.store(conn, store, tenant_id=ctx.tenant_id, session_id=ctx.session_id, attempt_id=attempt_id,
+                           kind=kind, data=jpeg, content_type="image/jpeg", evidence_id=evidence_id)
+            have = live_photos(conn, ctx.tenant_id, attempt_id)
+    except Exception:
+        if added:  # rolled back: without a row nothing else would ever erase it
+            store.delete(added)
+        raise
     return {"photos_needed": photos_needed(s["document_type"]), "photos_received": sorted(have)}
 
 
@@ -107,15 +118,13 @@ def _require_seen(conn, tenant_id: str, session_id: str, member: str, evidence_i
         raise conflict("evidence_not_seen", "Open every photo and the expected date of birth first.")
 
 
-def record_answers(conn, *, data_key: bytes, tenant_id: str, review: dict, member: str, answers: dict[str, str],
-                   outcome: str, reason: str, expected_revision: int, request_id: str) -> dict:
-    """Stores one check per question, made by this person, and the decision that rests on them."""
-    s = get_session(conn, tenant_id, review["session_id"], for_update=True)
+def store_answers(conn, *, data_key: bytes, tenant_id: str, session: dict, source: str, member: str,
+                  answers: dict[str, str], outcome: str, request_id: str) -> list[str]:
+    """Stores one check per question, made by this person, for a review or an appeal. Returns the check IDs."""
+    s = session
     definition = _policy(conn, s)
     if not is_by_hand(definition):
         raise conflict("not_by_hand", "This verification is not checked by hand.")
-    if s["version"] != expected_revision or s["state"] != "review_required":
-        raise conflict("revision.stale", "The verification changed since you loaded it; reload and retry.")
     wanted = [t for t in required_checks(definition, s) if t in QUESTIONS]
     if set(answers) != set(wanted):
         raise ApiError(422, "answers_incomplete", "Answer every question.")
@@ -135,16 +144,64 @@ def record_answers(conn, *, data_key: bytes, tenant_id: str, review: dict, membe
         raise ApiError(422, "answers_do_not_allow", "Approve only when every answer is yes.")
     ids = []
     for kind in wanted:
-        answer = answers[kind]
         ids.append(new_id("chk"))
         conn.execute(
             "INSERT INTO checks (tenant_id, id, session_id, attempt_id, type, result, reasons, provider, "
             "observation_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (tenant_id, ids[-1], s["id"], attempt["id"], kind, ANSWERS[answer], [QUESTIONS[kind][answer]], REVIEWER,
-             f"by_hand:{review['id']}"))
+            (tenant_id, ids[-1], s["id"], attempt["id"], kind, ANSWERS[answers[kind]],
+             [QUESTIONS[kind][answers[kind]]], REVIEWER, f"by_hand:{source}"))
     audit(conn, tenant_id, "console", member, "review.answers", "session", s["id"], request_id=request_id)
+    return ids
+
+
+def record_answers(conn, *, data_key: bytes, tenant_id: str, review: dict, member: str, answers: dict[str, str],
+                   outcome: str, reason: str, expected_revision: int, request_id: str) -> dict:
+    s = get_session(conn, tenant_id, review["session_id"], for_update=True)
+    if s["version"] != expected_revision or s["state"] != "review_required":
+        raise conflict("revision.stale", "The verification changed since you loaded it; reload and retry.")
+    ids = store_answers(conn, data_key=data_key, tenant_id=tenant_id, session=s, source=review["id"], member=member,
+                        answers=answers, outcome=outcome, request_id=request_id)
     _, view = record_review_decision(
         conn, tenant_id=tenant_id, session_id=s["id"], actor_id=member, request_id=request_id, actor_kind="console",
         answered_by_hand=True, body={"expected_revision": expected_revision, "outcome": outcome, "reason": reason,
                                      "method": "evidence_review", "evidence_ids": ids})
     return view
+
+
+def close_without_photos(conn, tenant_id: str, session_id: str, state: str) -> None:
+    """The photos are gone, so nobody can answer any more. The case ends as not decided and is not charged."""
+    s = get_session(conn, tenant_id, session_id, for_update=True)
+    if s["provider"] != ByHandCapture.name or s["state"] != "review_required":
+        return
+    release_reservation(conn, transition(conn, s, state, ["session.expired" if state == "expired"
+                                                          else "subject.deletion_requested"]))
+    conn.execute("UPDATE reviews SET status = 'closed', closed_at = now(), lock_version = lock_version + 1 "
+                 "WHERE tenant_id = %s AND session_id = %s AND status <> 'closed'", (tenant_id, session_id))
+
+
+# ------------------------------------------------------------------ help with the text on a document (IMP-37, IMP-38)
+def compare_text(conn, *, data_key: bytes, tenant_id: str, review: dict, member: str, body: dict,
+                 request_id: str) -> dict:
+    """Returns findings and records only their outcome. What was typed is dropped here."""
+    s = get_session(conn, tenant_id, review["session_id"])
+    if s["provider"] != ByHandCapture.name:
+        raise conflict("not_by_hand", "This verification is not checked by hand.")
+    kind, licence = body["kind"], s["document_type"] == "driving_licence"
+    if (kind == "machine_lines") == licence:
+        raise ApiError(422, "aid_not_applicable", "This help is for another type of document.")
+    if kind == "licence_service":
+        if body["agreed"] is None:
+            raise ApiError(422, "aid_incomplete", "Say if the official record agreed.")
+        findings = {"official_record": AGREES if body["agreed"] else LOOK_AGAIN}
+    else:
+        expected = expected_dates.read(conn, data_key, tenant_id, s["id"])
+        given = {"surname": body["surname"], "given_names": body["given_names"], "expected_birth": expected}
+        try:
+            findings = driver_number(body["text"], **given) if licence else machine_lines(
+                body["text"], today=datetime.now(UTC).date(), **given)
+        except Unreadable as exc:
+            raise ApiError(422, "text_unreadable", str(exc)) from None
+    overall = next((o for o in (LOOK_AGAIN, AGREES) if o in findings.values()), NOT_COMPARED)
+    audit(conn, tenant_id, "console", member, f"review.aid.{kind}", "session", s["id"], reason=overall,
+          request_id=request_id)
+    return {"findings": findings}

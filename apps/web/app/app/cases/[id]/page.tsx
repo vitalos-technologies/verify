@@ -4,14 +4,17 @@ import { use, useCallback, useEffect, useState } from "react";
 
 import { CheckList, summaryText } from "../../CaseSummary";
 import ByHandForm from "@/components/ByHandForm";
+import ReviewAids from "@/components/ReviewAids";
 import { Pill } from "@/components/ui";
 import { con, LABEL, type Review, type Session, when } from "@/lib/console";
+import { type Prompt, promptText } from "@/lib/prompts";
 import { METHOD_LABEL, STATE_LABEL, STATE_TONE } from "@/lib/labels";
 
 type Item = { at: string; kind: "decision" | "event"; type?: string; state?: string; revision?: number; outcome?: string; method?: string; actor_type?: string; reason_codes?: string[] };
 type Timeline = { items: Item[]; review: (Review & { proposed_by?: string }) | null; appeal: { id: string; status: string; assignee: string | null } | null };
 
-const KIND: Record<string, string> = { document_front: "Document", document_back: "Back of document", selfie: "Selfie" };
+type Photo = { id: string; kind: string; available: boolean; taken_at: string; prompt: Prompt | null };
+const KIND: Record<string, string> = { document_front: "Document", document_tilted: "Document, tilted", document_back: "Back of document", selfie: "Selfie" };
 
 export default function CasePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -24,7 +27,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
   const [method, setMethod] = useState("evidence_review");
   const [reason, setReason] = useState("");
   const [summary2, setSummary] = useState("");
-  const [evidence, setEvidence] = useState<{ id: string; kind: string; available: boolean }[]>([]);
+  const [evidence, setEvidence] = useState<Photo[]>([]);
   const [why, setWhy] = useState("");
   const [shown, setShown] = useState<Record<string, string>>({});
   const [expected, setExpected] = useState("");
@@ -34,7 +37,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
       con<Session>(`/verifications/${id}`), con<Timeline>(`/verifications/${id}/timeline`), con<{ membership_id: string }>("/me"),
     ]);
     setS(sv); setTl(t); setMe(m.membership_id);
-    setEvidence((await con<{ items: { id: string; kind: string; available: boolean }[] }>(`/verifications/${id}/evidence`)).items);
+    setEvidence((await con<{ items: Photo[] }>(`/verifications/${id}/evidence`)).items);
   }, [id]);
   useEffect(() => { load().catch(() => setError("Not found.")); }, [load]);
 
@@ -92,7 +95,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
                     // eslint-disable-next-line @next/next/no-img-element
                     ? <a href={shown[e.id]} target="_blank" rel="noreferrer"><img src={shown[e.id]} alt={KIND[e.kind] ?? "Document"} /></a>
                     : <button className="btn secondary" disabled={why.trim().length < 10} onClick={() => view(e.id)}>View</button>}</div>
-                  <div className="cap">{KIND[e.kind] ?? "ID document"}</div>
+                  <div className="cap">{KIND[e.kind] ?? "ID document"}{s.by_hand && ` · ${when(e.taken_at)}`}{promptText(e.prompt) && <><br /><strong>Asked:</strong> {promptText(e.prompt)}</>}</div>
                 </div>
               ))}
             </div>
@@ -105,6 +108,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
             )}
           </section>
         )}
+        {mine && s.by_hand && <ReviewAids reviewId={review!.id} documentType={s.by_hand.document_type} />}
         <section className="panel" aria-labelledby="tl-h">
           <h2 id="tl-h">Timeline</h2>
           <ul className="timeline">
@@ -158,7 +162,9 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
             onClick={() => act(() => con(`/verifications/${s.id}/appeals`, { summary: summary2 }), "Appeal recorded")}>Record appeal</button>
         </>)}
         {appeal?.status === "open" && <button className="btn block" onClick={() => act(() => con(`/appeals/${appeal.id}/claim`, {}), "Appeal claimed")}>Claim appeal</button>}
-        {appeal?.status === "claimed" && appeal.assignee === me && (<>
+        {appeal?.status === "claimed" && appeal.assignee === me && s.by_hand && <ByHandForm key={`a${s.revision}`} appeal minimumAge={s.by_hand.minimum_age}
+          onSave={(b) => act(() => con(`/appeals/${appeal.id}/answers`, { ...b, expected_revision: s.revision }), "Appeal resolved")} />}
+        {appeal?.status === "claimed" && appeal.assignee === me && !s.by_hand && (<>
           <label htmlFor="ar">Appeal reason</label>
           <textarea id="ar" value={reason} onChange={(e) => setReason(e.target.value)} />
           <div className="btnrow">

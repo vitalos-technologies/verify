@@ -22,8 +22,8 @@ Vitalos Verify is a multi-tenant identity-verification platform, sold on its own
 - Work is on branch `claude/verify-mvp`. No pull request is open for it.
 
 ## Next
-- Owner: choose the hosting size, then AWS, Google sign-in, DPIA and the security test (docs/owner-actions.md).
-- Engineering, after that choice: prepare the first staging start.
+- Owner: the eight steps for a first pilot of about ten people (docs/owner-actions.md).
+- Engineering: the package for one small server, once the Owner has chosen that size.
 - Manual accessibility tests on real devices and screen readers.
 - Other follow-ups: tracked privately on Pulse.
 

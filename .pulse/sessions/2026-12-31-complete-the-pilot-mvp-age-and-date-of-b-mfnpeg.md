@@ -9,7 +9,7 @@ branch: claude/verify-mvp
 title: Complete the pilot MVP: age and date-of-birth checks, return address, fresh links, polling, client, remaining states
 status: active
 started: 2026-12-31T08:39Z
-updated: 2026-12-31T10:08Z
+updated: 2026-12-31T10:18Z
 prs:
 ---
 
@@ -33,3 +33,4 @@ Complete the pilot MVP: age and date-of-birth checks, return address, fresh link
 - 2026-12-31 10:01Z: Resumed: Check by hand: photos reviewed by a person, off outside development
 - 2026-12-31 10:01Z: Status active
 - 2026-12-31 10:08Z: Check by hand built and tested on made-up documents; off outside development
+- 2026-12-31 10:18Z: Check by hand: camera in the page, help with the text on documents, review findings fixed

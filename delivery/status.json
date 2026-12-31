@@ -234,14 +234,17 @@
         "apps/web/e2e/console.spec.ts (axe + claim/decide)",
         "services/api/src/vv/by_hand.py",
         "services/api/tests/test_by_hand.py",
-        "apps/web/e2e/console-by-hand.spec.ts"
+        "apps/web/e2e/console-by-hand.spec.ts",
+        "services/api/src/vv/domain/document_text.py",
+        "services/api/tests/test_document_text.py",
+        "docs/design/stronger-checks.md"
       ],
       "done": [
         "review queue by age",
         "15-min claim leases + lock_version",
         "second different reviewer for alternative-method approvals (console)",
         "appeals: conflict-of-interest routing, ack/resolve due dates, evidence hold, appended decision revision + event",
-        "check by hand: photos, five answers by one reviewer, off outside development (IMP-32 to IMP-35)"
+        "check by hand: photos, taken in the page with changing requests, six answers by one reviewer, help with the text on documents, off outside development (IMP-32 to IMP-39)"
       ],
       "gap": "API-key decisions do not enforce second review. Evidence masking/reveal not built (no evidence objects stored yet). Console sign-in is dev-only until OIDC/MFA."
     },
@@ -387,6 +390,12 @@
         "deadlock": "lock order made uniform; not reproduced before or after"
       },
       "tests_adopted": "tests/test_verifier3.py"
+    },
+    "b9981e4": {
+      "by": "separate verifier agent (check by hand)",
+      "result": "10 defects (2 high, 4 medium, 4 low); no way around the answers in the review route, no leak between applicants or customers",
+      "fixed_in": "next commit",
+      "defects": "appeal could approve without looking; decoder could be kept busy; process-wide warning filter; stuck cases; deadlock with deletion; orphaned photo; failed opening counted as seen; late start reopened an attempt; unusual images; export did not say who checked. All fixed with tests (IMP-39)."
     }
   },
   "owner_decisions": {
