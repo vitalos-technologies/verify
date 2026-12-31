@@ -9,7 +9,7 @@ branch: claude/verify-mvp
 title: Complete the pilot MVP: age and date-of-birth checks, return address, fresh links, polling, client, remaining states
 status: active
 started: 2026-12-31T08:39Z
-updated: 2026-12-31T10:28Z
+updated: 2026-12-31T10:34Z
 prs:
 ---
 
@@ -37,3 +37,4 @@ Complete the pilot MVP: age and date-of-birth checks, return address, fresh link
 - 2026-12-31 10:18Z: Check by hand: camera in the page, help with the text on documents, review findings fixed
 - 2026-12-31 10:21Z: Fixed two tests that could fail by chance (a timestamp or random id containing the digits they look for)
 - 2026-12-31 10:28Z: Second review of the check by hand: every proven finding fixed with a test; 522 API and 35 browser tests pass
+- 2026-12-31 10:34Z: New deletion requests can no longer wait behind older jobs; all 524 API tests pass in one run

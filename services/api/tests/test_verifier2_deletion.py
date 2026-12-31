@@ -7,6 +7,7 @@ Tests named test_ok_* are positive checks expected to pass.
 from __future__ import annotations
 
 import psycopg
+import pytest
 from conftest import OWNER_DSN, applicant_ready, create_session, drain, idem, run_capture
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
@@ -185,3 +186,25 @@ def test_ok_supplier_never_confirming_is_not_complete(client, worker, make_tenan
         assert st["state"] == "primary_deleted" and "supplier:dummy" in st["pending_targets"]
     finally:
         dummy.deletion_confirm_delay_seconds = 0
+
+
+@pytest.mark.parametrize("waiting", ["awaiting_backup_expiry", "on_hold"])
+def test_waiting_deletions_never_delay_a_new_one(client, worker, make_tenant, owner, waiting):
+    from vv.deletion import advance_deletions
+    t = make_tenant()
+    for i in range(3):
+        create_session(client, t, ref=f"waits-{i}")
+        did = _delete(client, t, f"waits-{i}").json()["id"]
+        owner.execute("UPDATE deletion_jobs SET state = %s, updated_at = now() - interval '9 days', "
+                      "backup_expires_at = now() + interval '9 days' WHERE id = %s", (waiting, did))
+        if waiting == "on_hold":
+            owner.execute("INSERT INTO legal_holds (tenant_id, id, subject_id, owner, reason, expires_at) "
+                          "SELECT tenant_id, 'hold_' || id, subject_id, 'Legal', 'Pending claim', now() + interval "
+                          "'9 days' FROM deletion_jobs WHERE id = %s", (did,))
+    # Whatever other tests left behind is out of the way: only this tenant's jobs are open.
+    owner.execute("UPDATE deletion_jobs SET state = 'complete' WHERE tenant_id <> %s", (t.id,))
+    create_session(client, t, ref="new-one")
+    did = _delete(client, t, "new-one").json()["id"]
+    advance_deletions(worker.db, worker.providers, limit=1, store=worker.store)
+    state = client.get(f"/v1/deletions/{did}", headers=t.headers).json()["state"]
+    assert state in ("primary_deleted", "awaiting_backup_expiry")

@@ -172,8 +172,10 @@ def export_tombstones(worker_db: Database, log, limit: int = 100) -> int:
 def advance_deletions(worker_db: Database, providers: dict[str, ProviderAdapter], limit: int = 50,
                       store=None) -> int:
     with worker_db.system_tx() as conn:
+        # New requests come first, and a job that only waits for a date, a hold or a supplier never blocks the others.
         rows = list(conn.execute("SELECT tenant_id, id FROM deletion_jobs WHERE state <> 'complete' "
-                                 "ORDER BY updated_at LIMIT %s", (limit,)))
+                                 "AND NOT (state = 'awaiting_backup_expiry' AND backup_expires_at > now()) "
+                                 "ORDER BY state IN ('requested', 'in_progress') DESC, random() LIMIT %s", (limit,)))
     for r in rows:
         try:
             _advance_one(worker_db, providers, r["tenant_id"], r["id"], store)
