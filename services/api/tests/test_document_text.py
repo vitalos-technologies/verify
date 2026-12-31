@@ -134,3 +134,8 @@ def test_unreadable_driver_number(text):
     with pytest.raises(Unreadable) as e:
         licence(text)
     assert str(e.value) == "Type the 16 characters of field 5."
+
+
+def test_an_old_passport_and_an_empty_number_are_looked_at_again():
+    assert read(passport(expiry="990101"))["expiry_date"] == "look_again"  # 1999, not 2099
+    assert read(passport(number="<<<<<<<<<"))["check_digits"] == "look_again"

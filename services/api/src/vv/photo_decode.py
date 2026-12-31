@@ -22,7 +22,7 @@ def main() -> int:
     resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
     from PIL import Image, ImageOps
     data = sys.stdin.buffer.read()
-    if data.count(b"\xff\xda") > MAX_SCANS:
+    if data.startswith(b"\xff\xd8") and data.count(b"\xff\xda") > MAX_SCANS:  # in a PNG these bytes mean nothing
         return 3
     try:
         with Image.open(io.BytesIO(data), formats=("JPEG", "PNG")) as image:

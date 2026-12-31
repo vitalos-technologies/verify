@@ -14,7 +14,7 @@ const TITLE: Record<string, string> = { document_front: "Front of your document"
 const HINT: Record<string, string> = { document_front: "Lay it flat. All four corners, no glare.", document_tilted: "This shows how the light moves on it.", document_back: "Lay it flat. All four corners, no glare.", selfie: "Good light, nothing over your face." };
 const LOOK: Record<string, string> = { document_front: "Every word readable.", document_tilted: "The whole document, tilted.", document_back: "Every word readable.", selfie: "Your whole face, in focus." };
 
-type Attempt = { attempt_id: string; prompts: Record<string, Prompt> };
+type Attempt = { attempt_id: string; prompts?: Record<string, Prompt> };
 
 export default function PhotoStep({ view, heading, busy, run, onProblem, onStep, onSent }: {
   view: ApplicantView; heading: RefObject<HTMLHeadingElement | null>; busy: boolean;
@@ -70,8 +70,13 @@ export default function PhotoStep({ view, heading, busy, run, onProblem, onStep,
   });
   const use = () => run(async () => {
     const { attempt_id } = attempt ?? await start();
-    const res = await fetch(`/applicant/attempts/${attempt_id}/photos/${kind}`, { method: "PUT", body: photo!.blob, credentials: "same-origin" })
+    const upload = () => fetch(`/applicant/attempts/${attempt_id}/photos/${kind}`, { method: "PUT", body: photo!.blob, credentials: "same-origin" })
       .catch(() => { throw new ApiFailure(0, "offline", "Connection lost. Try again."); });
+    let res = await upload();
+    for (let tries = 0; res.status === 503 && tries < 3; tries++) { // busy: wait and send the same photo again
+      await new Promise((r) => setTimeout(r, 4000));
+      res = await upload();
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiFailure(res.status, data.code ?? "error", data.message ?? "Something went wrong. Please try again.");
     setHave(data.photos_received); setAgain(null); setPhoto(null);
@@ -105,7 +110,7 @@ export default function PhotoStep({ view, heading, busy, run, onProblem, onStep,
   </>);
 
   if (live) return (<>
-    <h1 ref={heading} tabIndex={-1}>{promptText(attempt?.prompts[kind]) ?? title(kind)}</h1>
+    <h1 ref={heading} tabIndex={-1}>{promptText(attempt?.prompts?.[kind]) ?? title(kind)}</h1>
     <video ref={video} className="shot" style={{ marginTop: 16 }} autoPlay playsInline muted aria-label="Camera picture" />
     <div className="actions"><button className="btn" onClick={take} disabled={busy}>Take photo</button></div>
   </>);

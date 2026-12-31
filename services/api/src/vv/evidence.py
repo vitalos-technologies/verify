@@ -213,12 +213,15 @@ def delete_for_sessions(conn, store_: LocalSealedStore, tenant_id: str, session_
 
 
 def expire(worker_db: Database, store_: LocalSealedStore, limit: int = 200) -> int:
-    with worker_db.system_tx() as conn:
-        rows = list(conn.execute("SELECT tenant_id, id FROM evidence WHERE deleted_at IS NULL AND expires_at < now() "
-                                 "ORDER BY random() LIMIT %s", (limit,)))  # held rows cannot block the others
+    from vv.by_hand import close_unanswerable
+    from vv.service import get_session
+    with worker_db.system_tx() as conn:  # in random order: held rows cannot block the others
+        rows = list(conn.execute("SELECT tenant_id, id, session_id FROM evidence WHERE deleted_at IS NULL "
+                                 "AND expires_at < now() ORDER BY random() LIMIT %s", (limit,)))
     n = 0
     for r in rows:
         with worker_db.tenant_tx(r["tenant_id"]) as conn:
+            get_session(conn, r["tenant_id"], r["session_id"], for_update=True)  # before the photo, as everywhere
             e = conn.execute(
                 "SELECT e.*, s.appeal_hold_until, s.subject_id FROM evidence e JOIN sessions s ON "
                 "s.tenant_id = e.tenant_id AND s.id = e.session_id WHERE e.tenant_id = %s AND e.id = %s "
@@ -230,11 +233,8 @@ def expire(worker_db: Database, store_: LocalSealedStore, limit: int = 200) -> i
             store_.delete(e["storage_key"])
             conn.execute("UPDATE evidence SET deleted_at = now() WHERE tenant_id = %s AND id = %s",
                          (r["tenant_id"], r["id"]))
+            close_unanswerable(conn, r["tenant_id"], r["session_id"])  # together with the erasure, or not at all
             n += 1
-        if not e["replaced"]:
-            from vv.by_hand import close_without_photos
-            with worker_db.tenant_tx(r["tenant_id"]) as conn:
-                close_without_photos(conn, r["tenant_id"], e["session_id"], "expired")
     return n
 
 

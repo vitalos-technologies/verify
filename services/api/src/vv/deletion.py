@@ -87,8 +87,8 @@ def request_deletion(conn, *, tenant_id: str, actor_id: str, body: dict, request
         if s["state"] in CANCELLABLE:
             transition(conn, s, "cancelled", ["subject.deletion_requested"])
         elif s["state"] == "review_required":
-            from vv.by_hand import close_without_photos
-            close_without_photos(conn, tenant_id, s["id"], "cancelled")
+            from vv.by_hand import close_unanswerable
+            close_unanswerable(conn, tenant_id, s["id"], deleted=True)
         for a in conn.execute("SELECT provider, provider_reference FROM attempts WHERE tenant_id = %s AND "
                               "session_id = %s AND provider_reference IS NOT NULL", (tenant_id, s["id"])):
             conn.execute("INSERT INTO deletion_supplier_targets (tenant_id, deletion_id, provider, provider_reference) "

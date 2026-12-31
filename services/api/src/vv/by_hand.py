@@ -105,6 +105,7 @@ def submit(db: Database, ctx, attempt_id: str) -> None:
         conn.execute("UPDATE attempts SET state = 'completed' WHERE tenant_id = %s AND id = %s",
                      (ctx.tenant_id, attempt_id))
         evaluate_and_record(conn, s)
+        close_unanswerable(conn, ctx.tenant_id, s["id"])  # the expected date can be erased before the photos arrive
 
 
 def _require_seen(conn, tenant_id: str, session_id: str, member: str, evidence_ids: list[str], *,
@@ -168,13 +169,26 @@ def record_answers(conn, *, data_key: bytes, tenant_id: str, review: dict, membe
     return view
 
 
-def close_without_photos(conn, tenant_id: str, session_id: str, state: str) -> None:
-    """The photos are gone, so nobody can answer any more. The case ends as not decided and is not charged."""
+def _can_be_answered(conn, session: dict) -> bool:
+    """Only the newest attempt counts: photos of an earlier try may go while the case is still open."""
+    attempt = conn.execute("SELECT id FROM attempts WHERE tenant_id = %s AND session_id = %s ORDER BY sequence DESC "
+                           "LIMIT 1", (session["tenant_id"], session["id"])).fetchone()
+    if set(photos_needed(session["document_type"])) - set(live_photos(conn, session["tenant_id"], attempt["id"])):
+        return False
+    return DATE_OF_BIRTH not in required_checks(_policy(conn, session), session) or conn.execute(
+        "SELECT 1 FROM expected_dates WHERE tenant_id = %s AND session_id = %s AND erased_at IS NULL",
+        (session["tenant_id"], session["id"])).fetchone() is not None
+
+
+def close_unanswerable(conn, tenant_id: str, session_id: str, *, deleted: bool = False) -> None:
+    """Without the photos or the expected date nobody can answer. The case ends undecided and is not charged."""
     s = get_session(conn, tenant_id, session_id, for_update=True)
     if s["provider"] != ByHandCapture.name or s["state"] != "review_required":
         return
-    release_reservation(conn, transition(conn, s, state, ["session.expired" if state == "expired"
-                                                          else "subject.deletion_requested"]))
+    if not deleted and _can_be_answered(conn, s):
+        return
+    state, reason = ("cancelled", "subject.deletion_requested") if deleted else ("expired", "session.expired")
+    release_reservation(conn, transition(conn, s, state, [reason]))
     conn.execute("UPDATE reviews SET status = 'closed', closed_at = now(), lock_version = lock_version + 1 "
                  "WHERE tenant_id = %s AND session_id = %s AND status <> 'closed'", (tenant_id, session_id))
 

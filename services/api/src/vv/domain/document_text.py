@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 
 AGREES, LOOK_AGAIN, NOT_COMPARED = "agrees", "look_again", "not_compared"
 Findings = dict[str, str]
+LONGEST_VALIDITY = timedelta(days=15 * 366)  # the year has two digits: 99 means 1999, not 2099
 
 
 class Unreadable(ValueError):
@@ -100,7 +101,8 @@ def machine_lines(text: str, *, surname: str, given_names: str, expected_birth: 
         whole = first[5:30] + second[0:7] + second[8:15] + second[18:29]
         whole_digit = second[29]
         kind_ok = first[0] in "ACI"
-    digits_ok = all((kind_ok, _check(number, number_digit), _check(birth, birth_digit), _check(expiry, expiry_digit),
+    digits_ok = all((kind_ok, bool(number.strip("<")),
+                     _check(number, number_digit), _check(birth, birth_digit), _check(expiry, expiry_digit),
                      rest_ok, _check(whole, whole_digit)))
     surname_field, _, given_field = names.partition("<<")
     cut_off = not names.endswith("<")  # a full line can mean a shortened name
@@ -108,7 +110,7 @@ def machine_lines(text: str, *, surname: str, given_names: str, expected_birth: 
     surname_field = " ".join(surname_field.replace("<", " ").split())
     try:
         expires = date(2000 + int(expiry[:2]), int(expiry[2:4]), int(expiry[4:6]))
-        expiry_ok: bool | None = expires >= today
+        expiry_ok: bool | None = today <= expires <= today + LONGEST_VALIDITY
     except ValueError:
         expiry_ok = False
     birth_ok = None if expected_birth is None or not birth.isdigit() else birth == _short_date(expected_birth)

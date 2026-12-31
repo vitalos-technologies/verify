@@ -64,8 +64,13 @@ for (const width of [390, 320]) {
     await good(phone, "look", /is it clear/i, `${width}`);
     await phone.getByRole("button", { name: "Take again" }).click();
     await shoot();
+    let busy = 0; // the service is busy once: the same photo is sent again without asking the person
+    await phone.route("**/photos/document_front", (r) => busy++ ? r.continue()
+      : r.fulfill({ status: 503, json: { code: "photos_busy", message: "Busy at the moment." } }));
     await keep();
-    await expect(h1(phone)).toHaveText(/the same side, tilted/i);
+    await expect(h1(phone)).toHaveText(/the same side, tilted/i, { timeout: 15_000 });
+    expect(busy).toBe(2);
+    await phone.unroute("**/photos/document_front");
     await camera();
     await good(phone, "tilted", /^tilt the .* towards you\.$/i, `${width}`);
     await shoot();

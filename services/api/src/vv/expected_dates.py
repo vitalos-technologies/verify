@@ -59,15 +59,17 @@ def erase(conn, tenant_id: str, session_ids: list[str]) -> int:
 
 
 def expire(worker_db: Database, limit: int = 200) -> int:
+    from vv.by_hand import close_unanswerable
     from vv.evidence import is_held
+    from vv.service import get_session
     with worker_db.system_tx() as conn:
         due = list(conn.execute("SELECT tenant_id, session_id FROM expected_dates WHERE erased_at IS NULL "
                                 "AND expires_at < now() ORDER BY random() LIMIT %s", (limit,)))
     n = 0
     for r in due:
         with worker_db.tenant_tx(r["tenant_id"]) as conn:
-            s = conn.execute("SELECT subject_id, appeal_hold_until FROM sessions WHERE tenant_id = %s AND id = %s",
-                             (r["tenant_id"], r["session_id"])).fetchone()
+            s = get_session(conn, r["tenant_id"], r["session_id"], for_update=True)
             if not is_held(conn, r["tenant_id"], s["subject_id"], s["appeal_hold_until"]):
                 n += erase(conn, r["tenant_id"], [r["session_id"]])
+                close_unanswerable(conn, r["tenant_id"], r["session_id"])
     return n

@@ -688,3 +688,113 @@ def test_licence_help_and_the_official_record(client, make_tenant, owner):
     assert _aid(other, kind="licence_service", agreed=True).json()["code"] == "lease_required"
     for b in (r.b, other.b):
         b.__exit__(None, None, None)
+
+
+# ------------------------------------------------------------------ second independent review
+def _expire(owner, worker, table, column, value):
+    owner.execute(f"UPDATE {table} SET expires_at = now() - interval '1 second' WHERE {column} = %s", (value,))  # noqa: S608
+    drain(worker, 1)
+
+
+def test_photos_of_an_earlier_try_do_not_close_the_case(client, case, reviewer, worker, owner):
+    t, sid = case
+    first = owner.execute("SELECT id FROM attempts WHERE session_id = %s", (sid,)).fetchone()["id"]
+    reviewer.look()
+    assert reviewer.answer("action_required", same_face="cannot_tell").status_code == 200
+    open_link(client, client.post(f"/v1/verifications/{sid}/links", headers={**t.headers, **idem()}).json())
+    second = send(client)
+    reviewer.claim(sid)
+    _expire(owner, worker, "evidence", "attempt_id", first)
+    assert view(client, t, sid)["state"] == "review_required"
+    reviewer.look()
+    _expire(owner, worker, "evidence", "attempt_id", second)
+    assert view(client, t, sid)["state"] == "expired"
+
+
+def test_the_case_ends_when_the_expected_date_is_gone(client, case, worker, owner):
+    _expire(owner, worker, "expected_dates", "session_id", case[1])
+    assert view(client, *case)["state"] == "expired"
+
+
+def test_photos_sent_after_the_expected_date_is_gone(client, make_tenant, worker, owner):
+    t = make_tenant(policy=BY_HAND_POLICY)
+    created = start(client, t)
+    open_link(client, created)
+    _expire(owner, worker, "expected_dates", "session_id", created["session"]["id"])
+    attempt = client.post("/applicant/attempts").json()["attempt_id"]
+    for kind in client.get("/applicant/session").json()["photos_needed"]:
+        assert put(client, attempt, kind).status_code == 200
+    assert client.post(f"/applicant/attempts/{attempt}/submitted").status_code == 200
+    assert view(client, t, created["session"]["id"])["state"] == "expired"
+
+
+def test_erasing_and_closing_happen_together(client, case, worker, owner, monkeypatch):
+    from vv import evidence
+    with monkeypatch.context() as m:
+        m.setattr("vv.by_hand.close_unanswerable", lambda *a, **kw: (_ for _ in ()).throw(OSError("stopped")))
+        owner.execute("UPDATE evidence SET expires_at = now() - interval '1 second' WHERE session_id = %s", (case[1],))
+        with pytest.raises(OSError):
+            evidence.expire(worker.db, worker.store)
+    assert owner.execute("SELECT count(*) AS n FROM evidence WHERE session_id = %s AND deleted_at IS NOT NULL",
+                         (case[1],)).fetchone()["n"] == 0
+    drain(worker, 1)
+    assert view(client, *case)["state"] == "expired"
+
+
+@pytest.mark.parametrize("who", ["deletion", "expiry"])
+def test_an_answer_never_blocks_deletion_or_expiry(client, make_tenant, worker, owner, who):
+    """The review waits for the session, not the other way round: whoever comes second gets a plain answer."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from vv import review
+    from vv.by_hand import close_unanswerable
+    from vv.errors import ApiError
+    t = make_tenant(policy=BY_HAND_POLICY)
+    r, st = Reviewer(client, t), client.app.state.vv
+    with ThreadPoolExecutor(2) as pool:
+        for i in range(12):
+            created = start(client, t, ref=f"answer-{i}")
+            sid = created["session"]["id"]
+            open_link(client, created)
+            send(client)
+            r.claim(sid)
+            r.look()
+            member = owner.execute("SELECT assignee FROM reviews WHERE session_id = %s", (sid,)).fetchone()["assignee"]
+            revision = view(client, t, sid)["revision"]
+
+            def answer(i=i, member=member, revision=revision):
+                time.sleep((i % 6) * 0.001)
+                try:
+                    with st.db.tenant_tx(t.id) as conn:
+                        review.answer_by_hand(conn, t.id, r.review["id"], member, {
+                            "expected_revision": revision, "lock_version": r.review["lock_version"], "answers": YES,
+                            "outcome": "approved", "reason": "Looked at every photo"},
+                            data_key=st.settings.data_key, request_id="req_race")
+                    return "answered"
+                except ApiError as exc:
+                    return exc.code
+
+            def other(i=i, sid=sid):
+                if who == "deletion":
+                    return client.post("/v1/deletions", headers={**t.headers, **idem()}, json={
+                        "subject_id": f"answer-{i}", "reason": "Erasure",
+                        "controller_authorisation_reference": "C-1"}).status_code
+                with worker.db.tenant_tx(t.id) as conn:
+                    close_unanswerable(conn, t.id, sid, deleted=True)
+                return 202
+            first, second = pool.submit(answer), pool.submit(other)
+            assert second.result() == 202
+            assert first.result() in ("answered", "revision.stale", "lease_required", "evidence_unavailable")
+    r.b.__exit__(None, None, None)
+
+
+def test_a_large_png_is_not_mistaken_for_a_trap():
+    import os
+
+    from vv import photos
+    noisy = Image.frombytes("RGB", (1700, 1600), os.urandom(1700 * 1600 * 3))
+    out = io.BytesIO()
+    noisy.save(out, "PNG")
+    assert out.getvalue().count(b"\xff\xda") > 64
+    assert photos.clean(out.getvalue()).startswith(b"\xff\xd8")

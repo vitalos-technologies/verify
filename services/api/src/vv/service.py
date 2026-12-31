@@ -26,7 +26,7 @@ TRANSITIONS: dict[str, set[str]] = {
     "processing": {"approved", "declined", "review_required", "action_required", "error", "expired"},
     "error": {"processing", "expired"},
     "action_required": {"in_progress", "expired", "cancelled"},
-    # expired/cancelled: only a check by hand whose photos are gone (by_hand.close_without_photos).
+    # expired/cancelled: only a check by hand whose photos are gone (by_hand.close_unanswerable).
     "review_required": {"approved", "declined", "action_required", "expired", "cancelled"},
     # Only through create_link: the link ran out before any check was submitted, or while a retry was open (IMP-24).
     "expired": {"created", "in_progress", "action_required"},

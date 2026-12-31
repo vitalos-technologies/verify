@@ -31,6 +31,15 @@ APPEAL_EVIDENCE_HOLD_DAYS = 30
 REVIEW_ROLES = ("owner", "administrator", "reviewer")
 
 
+def _session_first(conn, tenant_id: str, table: str, row_id: str) -> None:
+    """Locks the session before its review or appeal, as deletion and expiry do. The other order can deadlock."""
+    row = conn.execute(f"SELECT session_id FROM {table} WHERE tenant_id = %s AND id = %s",  # noqa: S608
+                       (tenant_id, row_id)).fetchone()
+    if row is None:
+        raise not_found()
+    get_session(conn, tenant_id, row["session_id"], for_update=True)
+
+
 def _review(conn, tenant_id: str, review_id: str) -> dict:
     row = conn.execute("SELECT *, coalesce(lease_expires_at > now(), false) AS leased FROM reviews "
                        "WHERE tenant_id = %s AND id = %s FOR UPDATE", (tenant_id, review_id)).fetchone()
@@ -74,6 +83,7 @@ def claim(conn, tenant_id: str, review_id: str, member: str) -> dict:
 
 def decide(conn, tenant_id: str, review_id: str, member: str, body: dict, lock_version: int,
            request_id: str) -> dict:
+    _session_first(conn, tenant_id, "reviews", review_id)
     r = _review(conn, tenant_id, review_id)
     if r["status"] != "claimed" or r["assignee"] != member or not r["leased"]:
         raise conflict("lease_required", "Claim the case (or renew your claim) before deciding.")
@@ -105,6 +115,7 @@ def answer_by_hand(conn, tenant_id: str, review_id: str, member: str, body: dict
                    request_id: str) -> dict:
     """One reviewer is enough: the answers are the evidence itself, not an override of other evidence (IMP-33)."""
     from vv.by_hand import record_answers
+    _session_first(conn, tenant_id, "reviews", review_id)
     r = _review(conn, tenant_id, review_id)
     if r["status"] != "claimed" or r["assignee"] != member or not r["leased"]:
         raise conflict("lease_required", "Claim the case (or renew your claim) before deciding.")
@@ -127,6 +138,7 @@ def aid(conn, tenant_id: str, review_id: str, member: str, body: dict, *, data_k
 
 
 def second_review(conn, tenant_id: str, review_id: str, member: str, confirm: bool, request_id: str) -> dict:
+    _session_first(conn, tenant_id, "reviews", review_id)
     r = _review(conn, tenant_id, review_id)
     if r["status"] != "awaiting_second_review":
         raise conflict("no_pending_override", "There is no override waiting for a second review.")
@@ -208,6 +220,7 @@ def claim_appeal(conn, tenant_id: str, appeal_id: str, member: str) -> dict:
 
 
 def resolve_appeal(conn, tenant_id: str, appeal_id: str, member: str, body: dict, request_id: str) -> dict:
+    _session_first(conn, tenant_id, "appeals", appeal_id)
     a = conn.execute("SELECT * FROM appeals WHERE tenant_id = %s AND id = %s FOR UPDATE",
                      (tenant_id, appeal_id)).fetchone()
     if a is None:
@@ -231,6 +244,7 @@ def resolve_appeal(conn, tenant_id: str, appeal_id: str, member: str, body: dict
 
 
 def second_review_appeal(conn, tenant_id: str, appeal_id: str, member: str, confirm: bool, request_id: str) -> dict:
+    _session_first(conn, tenant_id, "appeals", appeal_id)
     a = conn.execute("SELECT * FROM appeals WHERE tenant_id = %s AND id = %s FOR UPDATE",
                      (tenant_id, appeal_id)).fetchone()
     if a is None:
@@ -253,6 +267,7 @@ def answer_appeal(conn, tenant_id: str, appeal_id: str, member: str, body: dict,
                   request_id: str) -> dict:
     """Appeal against a check by hand: somebody else looks at everything again and answers again."""
     from vv.by_hand import store_answers
+    _session_first(conn, tenant_id, "appeals", appeal_id)
     a = conn.execute("SELECT * FROM appeals WHERE tenant_id = %s AND id = %s FOR UPDATE",
                      (tenant_id, appeal_id)).fetchone()
     if a is None:
