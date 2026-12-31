@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import jsonschema
 
 from vv.config import SERVICE_ROOT
+from vv.domain.expectations import COMPARED, MINIMUM_AGE
 
 ENGINE_VERSION = "policy-engine/1"
 IDENTITY_FLOOR = ("government_id", "face_match", "liveness")
@@ -36,6 +37,8 @@ def validate_definition(definition: dict) -> None:
     if missing:
         # Platform security floor: tenants cannot remove identity checks from an identity policy.
         raise PolicyInvalid(f"security floor requires checks: {', '.join(missing)}")
+    if (MINIMUM_AGE in definition["required_checks"]) != ("minimum_age" in definition):
+        raise PolicyInvalid("minimum_age is stated if, and only if, the minimum_age check is required")
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,15 @@ def evaluate(definition: dict, checks: list[CheckView], *, quality_retries_used:
     trace.append({"rule": "high_risk_indicators", "checks": attack})
     if attack:
         return done("review_required", "review_required", ["liveness.suspected_attack"])
+
+    # Rule: the document shows another date of birth, or someone below the minimum age. A person decides, never
+    # the engine, and no further photos are asked for first. Traced only where these checks are required.
+    compared = [t for t in required if t in COMPARED]
+    if compared:
+        contradicted = [t for t in compared if t in by_type and by_type[t].result == "fail"]
+        trace.append({"rule": "date_of_birth", "checks": compared, "contradicted": contradicted})
+        if contradicted:
+            return done("review_required", "review_required", [r for t in contradicted for r in by_type[t].reasons])
 
     # Capture quality: retry within bounded policy, then customer-assisted alternative via review.
     low_quality = [t for t in required if t in by_type and "capture.low_quality" in by_type[t].reasons

@@ -19,6 +19,7 @@ from vv.service import (
     get_session,
     latest_checks,
     record_review_decision,
+    required_checks,
     session_view,
 )
 
@@ -230,7 +231,7 @@ def _apply_appeal(conn, tenant_id: str, a: dict, member: str, body: dict, reques
     policy = conn.execute("SELECT * FROM policies WHERE tenant_id = %s AND id = %s",
                           (tenant_id, s["policy_row_id"])).fetchone()
     latest = {c["type"]: c for c in checks}
-    failing = [t for t in policy["definition"]["required_checks"]
+    failing = [t for t in required_checks(policy["definition"], s)
                if t not in latest or latest[t]["result"] != "pass"]
     if body["outcome"] == "approved" and body["method"] == "evidence_review" and failing:
         raise ApiError(422, "review.alternative_method_required",

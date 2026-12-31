@@ -35,7 +35,7 @@
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font-inter, Inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--text); font: .9375rem/1.5 var(--font-inter, Inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 h1 { font-size: 2rem; line-height: 1.15; letter-spacing: -.02em; margin: 0; font-weight: 750; }
@@ -169,7 +169,7 @@ legend { font-weight: 700; margin-bottom: 6px; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 /* Applicant (hosted) */
-.hosted-top { height: 64px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--border); }
+.hosted-top { min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 20px; border-bottom: 1px solid var(--border); }
 .hosted-top .who { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hosted-top .who strong { color: var(--text); }
 .hosted-top .help { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-weight: 500; }
@@ -179,9 +179,11 @@ legend { font-weight: 700; margin-bottom: 6px; }
 .stepper li { padding: 16px 8px 12px; color: var(--muted); border-bottom: 3px solid transparent; white-space: nowrap; display: flex; gap: 6px; align-items: center; font-size: .95rem; }
 .stepper li[aria-current=step] { color: var(--text); font-weight: 700; border-bottom-color: var(--brand); }
 .stepper .tick { width: 20px; height: 20px; border-radius: 50%; background: var(--good-bg); color: var(--good); display: grid; place-items: center; }
-.hosted h1 { font-size: 2.1rem; }
+.hosted h1 { font-size: 2.1rem; overflow-wrap: break-word; }
 .hosted .lead { color: var(--muted); font-size: 1.1rem; margin: 6px 0 20px; }
 .hosted .actions { display: grid; justify-items: center; gap: 10px; margin-top: 22px; }
+.hosted-top .brand, .hosted .btn { white-space: normal; }
+.hosted .btn.return { overflow-wrap: anywhere; text-align: center; }
 .hosted .actions .btn { min-width: 300px; }
 .hosted .foot { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 16px; text-align: center; color: var(--muted); font-size: .92rem; }
 .hosted .foot a { margin: 0 8px; }
@@ -190,7 +192,7 @@ legend { font-weight: 700; margin-bottom: 6px; }
 .frame { border-radius: 12px; background: linear-gradient(180deg, #eef0f2, #e3e6ea); aspect-ratio: 16/7; display: grid; place-items: center; color: var(--muted); }
 .frame .oval { width: 30%; aspect-ratio: 3/4; border: 4px solid #fff; border-radius: 50%; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .04); display: grid; place-items: center; }
 .items { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-.items li { display: flex; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.items li { min-width: 0; overflow-wrap: anywhere; display: flex; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
 .qr { display: block; margin: 12px auto; width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 8px; }
 .offline { background: var(--warn-bg); color: var(--warn-ink); padding: 8px 14px; border-radius: 8px; margin-bottom: 12px; }
 

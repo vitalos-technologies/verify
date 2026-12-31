@@ -15,6 +15,7 @@ from __future__ import annotations
 import psycopg
 from psycopg.rows import dict_row
 
+from vv import expected_dates
 from vv.db import Database
 from vv.errors import ApiError, conflict, not_found
 from vv.ids import new_id
@@ -135,6 +136,7 @@ def _redact_primary(conn, tenant_id: str, subject_id: str, session_ids: list[str
     if store is not None:
         from vv.evidence import delete_for_sessions
         delete_for_sessions(conn, store, tenant_id, ids)
+    expected_dates.erase(conn, tenant_id, ids)
     conn.execute("UPDATE subjects SET external_reference = 'deleted:' || id, deleted_at = coalesce(deleted_at, now()) "
                  "WHERE tenant_id = %s AND id = %s", (tenant_id, subject_id))
     conn.execute("UPDATE sessions SET external_reference = 'deleted' WHERE tenant_id = %s AND id = ANY(%s)",

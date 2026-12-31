@@ -9,7 +9,7 @@ from __future__ import annotations
 import signal
 import time
 
-from vv import deletion, events, evidence, tombstones, webhooks
+from vv import deletion, events, evidence, expected_dates, tombstones, webhooks
 from vv.config import Settings, load_settings
 from vv.db import Database
 from vv.log import log
@@ -32,8 +32,10 @@ class Worker:
 
     def run_once(self) -> dict[str, int]:
         steps = {
-            "provider_events": lambda: events.process_due_events(self.db, self.providers, store=self.store),
+            "provider_events": lambda: events.process_due_events(self.db, self.providers, store=self.store,
+                                                                 data_key=self.settings.data_key),
             "evidence_expiry": lambda: evidence.expire(self.db, self.store),
+            "expected_dates_expiry": lambda: expected_dates.expire(self.db),
             "expired": lambda: events.expire_sessions(self.db),
             "deletions": lambda: deletion.advance_deletions(self.db, self.providers, store=self.store),
             "tombstone_export": lambda: deletion.export_tombstones(self.db, self.tombstone_log),

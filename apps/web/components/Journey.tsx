@@ -12,17 +12,23 @@ import { ApiFailure, type ApplicantView, call } from "@/lib/api";
 
 type Mode = "hosted" | "handoff" | "resume";
 type Problem = { field?: string; message: string };
-type Fatal = "invalid" | "session_ended" | null;
+type Fatal = "invalid" | "session_ended" | "unreachable" | null;
 
-const DOC_LABEL: Record<string, string> = { passport: "passport", driving_licence: "driving licence" };
+const DOC_LABEL: Record<string, string> = { passport: "passport", driving_licence: "driving licence", identity_card: "identity card" };
 const SCENARIOS: [string, string][] = [
   ["all_pass", "All pass"],
   ["low_quality", "Blurry photo"],
   ["liveness_inconclusive", "Liveness unclear"],
   ["face_no_match", "Face mismatch"],
   ["document_expired", "Expired document"],
+  ["wrong_date_of_birth", "Another date of birth"],
+  ["under_18", "Under 18"],
+  ["provider_error", "Provider error"],
   ["provider_outage", "Provider outage"],
 ];
+
+// Where the applicant has nothing left to do here, so the way back is offered.
+const END_STEPS = ["processing", "delayed", "completed", "expired", "retry_limit"];
 
 export default function Journey({ mode, token }: { mode: Mode; token?: string }) {
   const [view, setView] = useState<ApplicantView | null>(null);
@@ -31,6 +37,7 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
   const [busy, setBusy] = useState(false);
   const [introDone, setIntroDone] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [outage, setOutage] = useState(false);
   const [noticeRead, setNoticeRead] = useState(false);
   const [email, setEmail] = useState("");
   const [codeSent, setCodeSent] = useState(false);
@@ -48,6 +55,7 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
     if (e instanceof ApiFailure) {
       if (e.status === 401) return setFatal("session_ended");
       if (e.code === "link_invalid") return setFatal("invalid");
+      if (e.code === "provider.unavailable") return setOutage(true);
       setProblems([{ field, message: e.message }]);
       setAnnounce(e.message);
     } else {
@@ -56,9 +64,8 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
   }, []);
 
   // Exchange the one-use token, then remove it from the address bar and history.
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
+  const load = useCallback(() => {
+    setFatal(null);
     (async () => {
       try {
         let v: ApplicantView;
@@ -70,10 +77,15 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
       } catch (e) {
         if (e instanceof ApiFailure && e.status === 401 && mode === "resume") setFatal("session_ended");
         else if (e instanceof ApiFailure && (e.status === 404 || e.status === 401)) setFatal("invalid");
-        else fail(e);
+        else setFatal("unreachable");
       }
     })();
-  }, [mode, token, fail]);
+  }, [mode, token]);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    load();
+  }, [load]);
 
   useEffect(() => {
     const up = () => setOnline(true);
@@ -86,17 +98,17 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
 
   // Poll while the verification is being processed. Status changes are announced politely.
   useEffect(() => {
-    if (view?.status !== "submitted") return;
+    if (view?.status !== "submitted" && view?.status !== "delayed") return;
     const id = window.setInterval(async () => {
       try {
         const v = await call<ApplicantView>("/applicant/session");
-        if (v.status !== "submitted") setView(v);
+        if (v.status !== view.status) setView(v);
       } catch (e) { if (e instanceof ApiFailure && e.status === 401) setFatal("session_ended"); }
     }, 3000);
     return () => window.clearInterval(id);
   }, [view?.status]);
 
-  const step = deriveStep(view, fatal, introDone, retrying);
+  const step = deriveStep(view, fatal, introDone, retrying, outage);
   useEffect(() => {
     setProblems([]);
     heading.current?.focus();
@@ -163,7 +175,7 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
   const required = view?.required_steps ?? [];
 
   const STEPS = ["Your details", "Identity check", "Complete"];
-  const stepIndex = ["intro", "notice", "email"].includes(step) ? 0 : ["capture", "action_required", "processing"].includes(step) ? 1 : step === "completed" ? 2 : -1;
+  const stepIndex = ["intro", "notice", "email"].includes(step) ? 0 : ["capture", "action_required", "retry_limit", "outage", "processing", "delayed"].includes(step) ? 1 : step === "completed" ? 2 : -1;
   const [altOpen, setAltOpen] = [showAlt, setShowAlt];
 
   return (
@@ -200,6 +212,12 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
           {step === "invalid" && (<div style={{ paddingTop: 24 }}>
             <h1 ref={heading} tabIndex={-1}>Link expired or already used</h1>
             <p className="lead">Ask the sender for a new link.</p>
+          </div>)}
+
+          {step === "unreachable" && (<div style={{ paddingTop: 24 }}>
+            <h1 ref={heading} tabIndex={-1}>Can&apos;t connect</h1>
+            <p className="lead">Check your connection.</p>
+            <div className="actions"><button className="btn" onClick={load}>Try again</button></div>
           </div>)}
 
           {step === "session_ended" && (<div style={{ paddingTop: 24 }}>
@@ -300,6 +318,22 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
             <div className="spinner" aria-hidden="true" />
           </>)}
 
+          {step === "delayed" && (<>
+            <h1 ref={heading} tabIndex={-1}>Taking longer than usual</h1>
+            <p className="lead">You can close this page.</p>
+          </>)}
+
+          {step === "outage" && (<>
+            <h1 ref={heading} tabIndex={-1}>Service unavailable</h1>
+            <p className="lead">Progress saved. Try again in a few minutes.</p>
+            <div className="actions"><button className="btn" onClick={() => setOutage(false)}>Try again</button></div>
+          </>)}
+
+          {step === "retry_limit" && (<>
+            <h1 ref={heading} tabIndex={-1}>No tries left</h1>
+            <p className="lead">Contact {org} for another way.</p>
+          </>)}
+
           {step === "action_required" && (<>
             <h1 ref={heading} tabIndex={-1}>Please try again</h1>
             <p className="lead">The photos couldn&apos;t be checked.</p>
@@ -311,12 +345,18 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
             <p className="lead">{org} will be in touch.</p>
           </>)}
 
-          {step === "expired" && (<>
+          {step === "expired" && (<div style={{ paddingTop: 24 }}>
             <h1 ref={heading} tabIndex={-1}>Link expired</h1>
             <p className="lead">Ask {org} for a new one.</p>
-          </>)}
+          </div>)}
 
-          {step !== "loading" && (
+          {view?.return_to && END_STEPS.includes(step) && (
+            <div className="actions">
+              <a className={step === "processing" || step === "delayed" ? "btn secondary return" : "btn return"} href={view.return_to.url} rel="noreferrer">Back to {view.return_to.name}</a>
+            </div>
+          )}
+
+          {!["loading", "retry_limit", "completed", "unreachable"].includes(step) && (
             <div className="actions" style={{ marginTop: 12 }}>
               <button className="linkbtn" aria-expanded={altOpen} onClick={() => setAltOpen(!altOpen)}>I need another way to verify</button>
               {altOpen && <p className="muted" role="status">Contact {view ? org : "the sender"} for another way.</p>}
@@ -333,15 +373,19 @@ export default function Journey({ mode, token }: { mode: Mode; token?: string })
   );
 }
 
-function deriveStep(view: ApplicantView | null, fatal: Fatal, introDone: boolean, retrying: boolean): string {
+function deriveStep(view: ApplicantView | null, fatal: Fatal, introDone: boolean, retrying: boolean, outage: boolean): string {
   if (fatal) return fatal;
   if (!view) return "loading";
   switch (view.status) {
     case "expired": case "cancelled": return "expired";
     case "completed": return "completed";
     case "submitted": return "processing";
-    case "action_required": return retrying ? "capture" : "action_required";
+    case "delayed": return "delayed";
+    case "retry_limit": return "retry_limit";
+    case "action_required": if (!retrying) return "action_required";
   }
+  if (outage) return "outage";
+  if (retrying) return "capture";
   if (view.status === "not_started" && !introDone && !view.notice_acknowledged) return "intro";
   if (!view.notice_acknowledged) return "notice";
   if (view.required_steps.includes("email") && !view.contact_verified.includes("email")) return "email";

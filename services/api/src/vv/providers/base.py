@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from typing import Protocol
 
 
@@ -44,6 +45,8 @@ class Observation:
     provider_version: str
     checks: tuple[ObservedCheck, ...]
     evidence: tuple[tuple[str, bytes, str], ...] = ()  # (kind, bytes, content_type) when retention is required
+    # Read from the document, compared once and then dropped: never stored, logged or printed.
+    document_date_of_birth: date | None = field(default=None, repr=False)
 
 
 class ProviderAdapter(Protocol):

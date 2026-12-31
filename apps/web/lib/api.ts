@@ -4,13 +4,15 @@ export type ApplicantView = {
   requesting_organisation: string;
   purpose: string;
   expires_at: string;
-  status: "not_started" | "in_progress" | "submitted" | "action_required" | "completed" | "expired" | "cancelled";
+  status: "not_started" | "in_progress" | "submitted" | "delayed" | "action_required" | "retry_limit" | "completed" | "expired" | "cancelled";
   document: { country: string; type: string };
   required_steps: string[];
   notice_version: string;
   notice_acknowledged: boolean;
   contact_verified: string[];
   alternative_route: string;
+  /** An address the requesting organisation registered beforehand. It carries no result. */
+  return_to: { name: string; url: string } | null;
 };
 
 export class ApiFailure extends Error {

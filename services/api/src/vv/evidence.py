@@ -132,12 +132,31 @@ def _download_token(secret: bytes, tenant_id: str, evidence_id: str, member: str
     return f"{evidence_id}.{exp}.{sig}"
 
 
-def reveal(conn, *, secret: bytes, tenant_id: str, evidence_id: str, member: str, role: str, reason: str,
-           request_id: str) -> dict:
+def require_case_access(conn, tenant_id: str, session_id: str, member: str, role: str, reason: str) -> None:
+    """Who may see identity evidence: a permitted role, a stated reason and, for reviewers, a case they hold."""
     if role not in REVEAL_ROLES:
         raise forbidden("Your role cannot view identity evidence.")
     if len(reason.strip()) < 10:
         raise ApiError(400, "reason_required", "State why you need to view this evidence.")
+    if role == "reviewer" and conn.execute(
+            "SELECT 1 FROM reviews WHERE tenant_id = %s AND session_id = %s AND assignee = %s AND status = 'claimed' "
+            "AND lease_expires_at > now() UNION ALL SELECT 1 FROM appeals WHERE tenant_id = %s AND session_id = %s "
+            "AND assignee = %s AND status = 'claimed'",
+            (tenant_id, session_id, member, tenant_id, session_id, member)).fetchone() is None:
+        raise forbidden("Claim the case before viewing evidence.")
+
+
+def is_held(conn, tenant_id: str, subject_id: str, appeal_hold_until) -> bool:
+    return bool(conn.execute(
+        "SELECT coalesce(%s::timestamptz > now(), false) OR EXISTS (SELECT 1 FROM legal_holds WHERE tenant_id = %s "
+        "AND subject_id = %s AND released_at IS NULL AND expires_at > now()) AS h",
+        (appeal_hold_until, tenant_id, subject_id)).fetchone()["h"])
+
+
+def reveal(conn, *, secret: bytes, tenant_id: str, evidence_id: str, member: str, role: str, reason: str,
+           request_id: str) -> dict:
+    if role not in REVEAL_ROLES:  # before any lookup: a role without access learns nothing about what exists
+        raise forbidden("Your role cannot view identity evidence.")
     e = conn.execute("SELECT e.*, s.evidence_access_blocked_at FROM evidence e JOIN sessions s ON "
                      "s.tenant_id = e.tenant_id AND s.id = e.session_id WHERE e.tenant_id = %s AND e.id = %s",
                      (tenant_id, evidence_id)).fetchone()
@@ -145,14 +164,7 @@ def reveal(conn, *, secret: bytes, tenant_id: str, evidence_id: str, member: str
         raise not_found()
     if e["deleted_at"] is not None or e["evidence_access_blocked_at"] is not None:
         raise ApiError(410, "evidence_unavailable", "This evidence has been deleted or access is blocked.")
-    if role == "reviewer":  # reviewers only for cases they hold (review lease or assigned appeal)
-        assigned = conn.execute(
-            "SELECT 1 FROM reviews WHERE tenant_id = %s AND session_id = %s AND assignee = %s AND status = 'claimed' "
-            "AND lease_expires_at > now() UNION ALL SELECT 1 FROM appeals WHERE tenant_id = %s AND session_id = %s "
-            "AND assignee = %s AND status = 'claimed'", (tenant_id, e["session_id"], member, tenant_id,
-                                                         e["session_id"], member)).fetchone()
-        if assigned is None:
-            raise forbidden("Claim the case before viewing evidence.")
+    require_case_access(conn, tenant_id, e["session_id"], member, role, reason)
     audit(conn, tenant_id, "console", member, "evidence.reveal", "evidence", evidence_id, reason=reason.strip(),
           request_id=request_id)
     exp = int(time.time()) + DOWNLOAD_TTL_SECONDS
@@ -202,11 +214,7 @@ def expire(worker_db: Database, store_: LocalSealedStore, limit: int = 200) -> i
                 "AND e.deleted_at IS NULL FOR UPDATE OF e", (r["tenant_id"], r["id"])).fetchone()
             if e is None:
                 continue
-            held = conn.execute(
-                "SELECT (%s::timestamptz > now()) OR EXISTS (SELECT 1 FROM legal_holds WHERE tenant_id = %s AND "
-                "subject_id = %s AND released_at IS NULL AND expires_at > now()) AS h",
-                (e["appeal_hold_until"], r["tenant_id"], e["subject_id"])).fetchone()["h"]
-            if held:
+            if is_held(conn, r["tenant_id"], e["subject_id"], e["appeal_hold_until"]):
                 continue
             store_.delete(e["storage_key"])
             conn.execute("UPDATE evidence SET deleted_at = now() WHERE tenant_id = %s AND id = %s",
@@ -217,7 +225,7 @@ def expire(worker_db: Database, store_: LocalSealedStore, limit: int = 200) -> i
 
 EXPORT_COLUMNS = ["case_reference", "verification_id", "state", "decision_revision", "decision_outcome",
                   "decision_method", "government_id", "face_match", "liveness", "email", "created_at",
-                  "evidence_refs"]
+                  "evidence_refs", "date_of_birth_match", "minimum_age"]
 
 
 def export_csv(conn, tenant_id: str, period: str) -> str:
@@ -238,7 +246,8 @@ def export_csv(conn, tenant_id: str, period: str) -> str:
         w.writerow([_cell(s["external_reference"]), s["id"], s["state"], s["revision"] or "", s["outcome"] or "",
                     s["method"] or "", checks.get("government_id", ""), checks.get("face_match", ""),
                     checks.get("liveness", ""), checks.get("email", ""),
-                    s["created_at"].strftime("%Y-%m-%dT%H:%M:%SZ"), " ".join(refs)])
+                    s["created_at"].strftime("%Y-%m-%dT%H:%M:%SZ"), " ".join(refs),
+                    checks.get("date_of_birth_match", ""), checks.get("minimum_age", "")])
     return out.getvalue()
 
 

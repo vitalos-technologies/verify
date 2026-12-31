@@ -12,12 +12,12 @@ async function axe(page: Page, label: string) {
   expect(res.violations.map((v) => `${label}: ${v.id} (${v.impact})`)).toEqual([]);
 }
 
-async function reviewCase(ref: string): Promise<string> {
+async function reviewCase(ref: string, scenario = "liveness_inconclusive", extra: Record<string, unknown> = {}): Promise<string> {
   const s = seed();
   const r = await fetch(`${API}/v1/verifications`, {
     method: "POST",
     headers: { Authorization: `Bearer ${s.api_key}`, "Idempotency-Key": `con-${Date.now()}-${ref}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ external_reference: ref, policy_id: "workforce_identity", policy_version: 1, country: "ZZ", document_type: "passport" }),
+    body: JSON.stringify({ external_reference: ref, policy_id: "workforce_identity", policy_version: 1, country: "ZZ", document_type: "passport", ...extra }),
   });
   const body = await r.json();
   const token = new URL(body.hosted_url).pathname.split("/").pop();
@@ -28,7 +28,7 @@ async function reviewCase(ref: string): Promise<string> {
   const { code } = await (await fetch(`${API}/dev/last-contact-code`)).json();
   await app.post("/applicant/contact/verify", { data: { code } });
   const att = await (await app.post("/applicant/attempts")).json();
-  await app.post("/dummy-provider/capture", { data: { capture_token: att.capture_token, scenario: "liveness_inconclusive" } });
+  await app.post("/dummy-provider/capture", { data: { capture_token: att.capture_token, scenario } });
   await app.post(`/applicant/attempts/${att.attempt_id}/submitted`);
   await app.dispose();
   await expect.poll(async () => (await (await fetch(`${API}/v1/verifications/${body.session.id}`,
@@ -69,6 +69,24 @@ test("reviewer claims and decides a case; evidence stays unchanged", async ({ pa
   const v = await (await fetch(`${API}/v1/verifications/${sid}`, { headers: { Authorization: `Bearer ${seed().api_key}` } })).json();
   expect(v.state).toBe("declined");
   expect(v.decision.method).toBe("evidence_review");
+});
+
+test("reviewer compares the expected date of birth with the document, for a stated reason", async ({ page }) => {
+  const sid = await reviewCase(`dob-${Date.now()}`, "wrong_date_of_birth", { expected_date_of_birth: "1990-01-01", minimum_age: 18 });
+  await signIn(page);
+  await page.goto(`/app/cases/${sid}`);
+  await expect(page.locator(".list .row", { hasText: "Date of birth matches" }).locator(".pill")).toHaveText("Failed");
+  await expect(page.locator(".list .row", { hasText: "Minimum age" }).locator(".pill")).toHaveText("Passed");
+  await expect(page.getByText("The document shows another date of birth.")).toBeVisible();
+  await page.getByRole("button", { name: "Claim" }).click();
+  await expect(page.getByRole("button", { name: "Record decision" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "View date" })).toBeDisabled();
+  await expect(page.locator("body")).not.toContainText("1990");
+  await page.getByLabel("Reason for viewing").fill("Comparing with the document");
+  await page.getByRole("button", { name: "View date" }).click();
+  await expect(page.getByText("1 January 1990")).toBeVisible();
+  await axe(page, "expected-date");
+  if (process.env.SCREENS_DIR) await page.screenshot({ path: join(process.env.SCREENS_DIR, "22-console-date-of-birth.png"), fullPage: true });
 });
 
 test("console screenshots", async ({ page }) => {

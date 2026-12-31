@@ -8,17 +8,32 @@ VV_ENV is development/test/ci.
 import os
 import time
 from dataclasses import dataclass
-from datetime import UTC
+from datetime import UTC, date
 from typing import Annotated, Any, Literal
 
 from fastapi import Body, Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.responses import Response as RawResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from vv import applicant as ap
-from vv import auth, billing, crypto, deletion, events, evidence, oidc, platform, review, service, signin, webhooks
+from vv import (
+    auth,
+    billing,
+    crypto,
+    deletion,
+    events,
+    evidence,
+    expected_dates,
+    oidc,
+    platform,
+    return_addresses,
+    review,
+    service,
+    signin,
+    webhooks,
+)
 from vv.config import Settings, load_settings
 from vv.db import Database
 from vv.domain.coverage import CoverageRegistry
@@ -43,6 +58,24 @@ class CreateSession(Strict):
     policy_version: int = Field(ge=1)
     country: str = Field(pattern=r"^[A-Z]{2}$")
     document_type: str
+    expected_date_of_birth: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$", repr=False)
+    minimum_age: int | None = Field(default=None, ge=18, le=99)
+    return_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("expected_date_of_birth")
+    @classmethod
+    def _real_date(cls, value: str | None) -> str | None:
+        if value is not None:
+            try:
+                date.fromisoformat(value)
+            except ValueError:
+                raise ValueError("not a date") from None  # the value itself stays out of the error
+        return value
+
+
+class ReturnAddressRequest(Strict):
+    url: str = Field(max_length=500)
+    name: str = Field(min_length=1, max_length=40)
 
 
 class ReviewDecision(Strict):
@@ -198,6 +231,8 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
         request.state.request_id = new_id("req")
         started = time.monotonic()
         response = await call_next(request)
+        for name, value in getattr(request.state, "rate_headers", {}).items():
+            response.headers[name] = value
         response.headers["X-Request-Id"] = request.state.request_id
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -230,7 +265,12 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
     # -------------------------------------------------------------- dependencies
     def api_principal(request: Request, authorization: Annotated[str | None, Header()] = None) -> auth.Principal:
         principal = auth.authenticate_api_key(db, settings.hmac_pepper, authorization)
-        _rate_limit(db, f"key:{principal.actor_id}", settings.api_rate_limit_per_minute)
+        limit = settings.api_rate_limit_per_minute
+        count, reset = _count_request(db, f"key:{principal.actor_id}")
+        request.state.rate_headers = {"RateLimit-Limit": str(limit), "RateLimit-Remaining": str(max(0, limit - count)),
+                                      "RateLimit-Reset": str(reset)}
+        if count > limit:
+            raise _too_many(reset)
         return principal
 
     def console_principal(request: Request, x_csrf_token: Annotated[str | None, Header()] = None) -> auth.Principal:
@@ -254,10 +294,13 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
     def healthz() -> dict:
         return {"status": "ok", "environment": settings.environment}
 
-    @app.post("/v1/verifications")
-    def create_verification(request: Request, principal: Api, body: CreateSession, idem: IdemKey = None):
+    def create(request: Request, principal: auth.Principal, body: CreateSession, idem: str | None) -> JSONResponse:
         principal.require("sessions:create")
-        payload = body.model_dump()
+        payload = body.model_dump(exclude_none=True)
+        digest_body = dict(payload)
+        if "expected_date_of_birth" in digest_body:  # few possible dates: a plain digest could be guessed back
+            digest_body["expected_date_of_birth"] = crypto.keyed_hash(
+                settings.hmac_pepper, "expected_date", principal.tenant_id, idem or "", body.expected_date_of_birth)
         with db.tenant_tx(principal.tenant_id) as conn:
             status, out = service.run_idempotent(
                 conn, settings.data_key, principal.tenant_id, "createVerification", idem, payload,
@@ -265,8 +308,51 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
                     c, tenant_id=principal.tenant_id, actor_id=principal.actor_id, body=payload,
                     coverage=state.coverage, environment=settings.environment,
                     hosted_base_url=settings.hosted_base_url, hosted_ttl=settings.hosted_token_ttl_seconds,
-                    price_minor=settings.session_price_minor, request_id=request.state.request_id))
+                    price_minor=settings.session_price_minor, request_id=request.state.request_id,
+                    data_key=settings.data_key, idempotency_key=idem),
+                digest_body=digest_body)
         return respond(status, out)
+
+    @app.post("/v1/verifications")
+    def create_verification(request: Request, principal: Api, body: CreateSession, idem: IdemKey = None):
+        return create(request, principal, body, idem)
+
+    @app.post("/v1/verifications/{session_id}/links")
+    def create_verification_link(request: Request, session_id: str, principal: Api, idem: IdemKey = None):
+        principal.require("sessions:create")
+        with db.tenant_tx(principal.tenant_id) as conn:
+            status, out = service.run_idempotent(
+                conn, settings.data_key, principal.tenant_id, f"createVerificationLink:{session_id}", idem, {},
+                lambda c: service.create_link(
+                    c, tenant_id=principal.tenant_id, actor_id=principal.actor_id, session_id=session_id,
+                    hosted_base_url=settings.hosted_base_url, hosted_ttl=settings.hosted_token_ttl_seconds,
+                    request_id=request.state.request_id))
+        return respond(status, out)
+
+    @app.post("/v1/return-addresses")
+    def create_return_address(request: Request, principal: Api, body: ReturnAddressRequest):
+        principal.require("return_addresses:manage")
+        with db.tenant_tx(principal.tenant_id) as conn:
+            out = return_addresses.create(conn, principal.tenant_id, principal.actor_id, body.url, body.name,
+                                          allow_local=settings.is_non_production)
+            service.audit(conn, principal.tenant_id, principal.actor_type, principal.actor_id, "return_address.create",
+                          "return_address", out["id"], request_id=request.state.request_id)
+        return respond(201, out)
+
+    @app.get("/v1/return-addresses")
+    def list_return_addresses(principal: Api):
+        principal.require("return_addresses:manage")
+        with db.tenant_tx(principal.tenant_id) as conn:
+            return return_addresses.list_active(conn, principal.tenant_id)
+
+    @app.delete("/v1/return-addresses/{address_id}")
+    def delete_return_address(request: Request, address_id: str, principal: Api):
+        principal.require("return_addresses:manage")
+        with db.tenant_tx(principal.tenant_id) as conn:
+            return_addresses.disable(conn, principal.tenant_id, address_id)
+            service.audit(conn, principal.tenant_id, principal.actor_type, principal.actor_id,
+                          "return_address.disable", "return_address", address_id, request_id=request.state.request_id)
+        return {"id": address_id, "state": "disabled"}
 
     @app.get("/v1/verifications")
     def list_verifications(principal: Api, cursor: str | None = None, limit: int = 25,
@@ -721,6 +807,16 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
                                    evidence_id=evidence_id, member=principal.actor_id, role=role,
                                    reason=body.reason, request_id=request.state.request_id)
 
+    @app.post("/console/verifications/{session_id}/expected-date-of-birth/reveal")
+    def console_reveal_expected_date(request: Request, session_id: str, principal: Console, body: RevealRequest):
+        principal.require_recent_auth()
+        with db.tenant_tx(principal.tenant_id) as conn:
+            role = conn.execute("SELECT role FROM memberships WHERE tenant_id = %s AND id = %s",
+                                (principal.tenant_id, principal.actor_id)).fetchone()["role"]
+            return expected_dates.reveal(conn, settings.data_key, tenant_id=principal.tenant_id,
+                                         session_id=session_id, member=principal.actor_id, role=role,
+                                         reason=body.reason, request_id=request.state.request_id)
+
     @app.get("/console/evidence/download")
     def console_download(request: Request, token: str, principal: Console):
         data, ctype = evidence.download(db, state.store, secret=settings.data_key, tenant_id=principal.tenant_id,
@@ -744,17 +840,7 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
     @app.post("/console/verifications")
     def console_create(request: Request, principal: Console, body: CreateSession,
                        idem: IdemKey = None):
-        principal.require("sessions:create")
-        payload = body.model_dump()
-        with db.tenant_tx(principal.tenant_id) as conn:
-            status, out = service.run_idempotent(
-                conn, settings.data_key, principal.tenant_id, "createVerification", idem, payload,
-                lambda c: service.create_session(
-                    c, tenant_id=principal.tenant_id, actor_id=principal.actor_id, body=payload,
-                    coverage=state.coverage, environment=settings.environment,
-                    hosted_base_url=settings.hosted_base_url, hosted_ttl=settings.hosted_token_ttl_seconds,
-                    price_minor=settings.session_price_minor, request_id=request.state.request_id))
-        return respond(status, out)
+        return create(request, principal, body, idem)
 
     @app.get("/console/stats")
     def console_stats(principal: Console):
@@ -901,14 +987,24 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
     return app
 
 
-def _rate_limit(db: Database, bucket: str, per_minute: int) -> None:
+def _too_many(reset: int) -> ApiError:
+    return ApiError(429, "rate_limited", "Too many requests.", {"Retry-After": str(reset)})
+
+
+def _count_request(db: Database, bucket: str) -> tuple[int, int]:
+    """Counts one request in the current minute. Returns (requests so far, seconds until the count restarts)."""
     with db.system_tx() as conn:
         row = conn.execute(
             "INSERT INTO rate_limit_windows (bucket, window_start, count) VALUES (%s, date_trunc('minute', now()), 1) "
             "ON CONFLICT (bucket, window_start) DO UPDATE SET count = rate_limit_windows.count + 1 "
             "RETURNING count, 60 - extract(second FROM now())::int AS retry", (bucket,)).fetchone()
-    if row["count"] > per_minute:
-        raise ApiError(429, "rate_limited", "Too many requests.", {"Retry-After": str(max(1, row["retry"]))})
+    return row["count"], max(1, row["retry"])
+
+
+def _rate_limit(db: Database, bucket: str, per_minute: int) -> None:
+    count, reset = _count_request(db, bucket)
+    if count > per_minute:
+        raise _too_many(reset)
 
 
 def main() -> None:

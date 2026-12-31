@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
-from vv import crypto
+from vv import crypto, expected_dates, return_addresses
 from vv.domain.coverage import CoverageRegistry, UnsupportedCapability
+from vv.domain.expectations import ADULT_AGE, DATE_OF_BIRTH, MINIMUM_AGE, age_on, plausible
 from vv.domain.policy import ENGINE_VERSION, CheckView, Evaluation, PolicyInvalid, evaluate, validate_definition
 from vv.errors import ApiError, conflict, not_found
 from vv.ids import new_id
@@ -25,6 +26,8 @@ TRANSITIONS: dict[str, set[str]] = {
     "error": {"processing", "expired"},
     "action_required": {"in_progress", "expired", "cancelled"},
     "review_required": {"approved", "declined", "action_required"},
+    # Only through create_link: the link ran out before any check was submitted, or while a retry was open (IMP-24).
+    "expired": {"created", "in_progress", "action_required"},
 }
 STATE_EVENTS = {
     "processing": "verification.processing",
@@ -36,6 +39,8 @@ STATE_EVENTS = {
     "cancelled": "verification.cancelled",
 }
 USE_CASE = "workforce_onboarding"
+MAX_OPEN_DAYS = 14  # a verification never stays open longer than this, however many fresh links it gets
+MAX_LINKS = 10
 
 
 # ------------------------------------------------------------------ audit / outbox
@@ -57,16 +62,18 @@ def emit(conn, tenant_id: str, event_type: str, resource_id: str, resource_versi
 
 
 # ------------------------------------------------------------------ idempotency (VV-003)
-def run_idempotent(conn, data_key: bytes, tenant_id: str, operation: str, key: str | None, body: Any, fn):
+def run_idempotent(conn, data_key: bytes, tenant_id: str, operation: str, key: str | None, body: Any, fn, *,
+                   digest_body: Any = None):
     """Executes fn(conn) -> (status, body) once per (tenant, operation, key).
 
     Concurrent identical requests serialise on the unique key: the second waits for the
     first transaction, then replays its stored response. A different body returns 409.
+    digest_body replaces body in the stored digest, for requests that carry a guessable personal value.
     Errors raised by fn roll back the whole transaction, so the key stays unused.
     """
     if not key or not (8 <= len(key) <= 128):
         raise ApiError(400, "idempotency_key_required", "An Idempotency-Key header of 8-128 characters is required.")
-    digest = crypto.canonical_digest(body)
+    digest = crypto.canonical_digest(body if digest_body is None else digest_body)
     aad = f"{tenant_id}|{operation}|{key}".encode()
     inserted = conn.execute(
         "INSERT INTO idempotency_keys (tenant_id, operation, key, request_digest) VALUES (%s,%s,%s,%s) "
@@ -99,6 +106,16 @@ FIXTURES = [
     ("provider_error", [("government_id", "error", ("provider.unavailable",)), ("face_match", "pass", ()),
                         ("liveness", "pass", ())], None),
 ]
+_PASS = [("government_id", "pass", ()), ("face_match", "pass", ()), ("liveness", "pass", ())]
+COMPARED_FIXTURES = {  # replayed as well when the policy requires the check
+    DATE_OF_BIRTH: [
+        ("date_of_birth_mismatch", [*_PASS, (DATE_OF_BIRTH, "fail", ("date_of_birth.mismatch",))], "review_required"),
+        ("date_of_birth_not_known", [*_PASS, (DATE_OF_BIRTH, "inconclusive", ("date_of_birth.not_known",))],
+         "review_required")],
+    MINIMUM_AGE: [
+        ("below_minimum_age", [*_PASS, (MINIMUM_AGE, "fail", ("age.below_minimum",))], "review_required"),
+        ("age_not_known", [*_PASS, (MINIMUM_AGE, "inconclusive", ("age.not_known",))], "review_required")],
+}
 
 
 def create_policy_draft(conn, tenant_id: str, definition: dict) -> dict:
@@ -135,12 +152,14 @@ def publish_policy(conn, tenant_id: str, key: str, version: int, coverage: Cover
         raise ApiError(422, "policy.unsupported_region", "Policy coverage version is not active.")
     enabled = [e.id for e in coverage.entries if e.enabled]
     report["supported_matrix"] = enabled
-    for name, checks, expected in FIXTURES:
+    compared = [t for t in COMPARED_FIXTURES if t in definition["required_checks"]]
+    for name, checks, expected in FIXTURES + [f for t in compared for f in COMPARED_FIXTURES[t]]:
         views = [CheckView(f"fx_{i}", t, r, reasons) for i, (t, r, reasons) in enumerate(checks)]
         if "email" in definition["required_checks"]:
             views.append(CheckView("fx_email", "email", "pass"))
         if "phone" in definition["required_checks"]:
             views.append(CheckView("fx_phone", "phone", "pass"))
+        views += [CheckView(f"fx_{t}", t, "pass") for t in compared if t not in {c[0] for c in checks}]
         result = evaluate(definition, views, quality_retries_used=0)
         ok = result.outcome == expected
         report["fixtures"].append({"name": name, "expected": expected, "actual": result.outcome, "ok": ok})
@@ -180,15 +199,21 @@ def latest_checks(conn, tenant_id: str, session_id: str) -> list[dict]:
         "ORDER BY created_at, id", (tenant_id, session_id, latest["id"] if latest else None)))
 
 
+def required_checks(definition: dict, session: dict) -> list[str]:
+    """The policy's checks plus the ones this request asked for."""
+    required = list(definition["required_checks"])
+    return required + [t for t in session["requested_checks"] if t not in required]
+
+
 def session_view(conn, session: dict) -> dict:
     policy = conn.execute("SELECT definition FROM policies WHERE tenant_id = %s AND id = %s",
                           (session["tenant_id"], session["policy_row_id"])).fetchone()
-    required = policy["definition"]["required_checks"]
+    required = required_checks(policy["definition"], session)
     by_type: dict[str, dict] = {}
     for c in latest_checks(conn, session["tenant_id"], session["id"]):
         by_type[c["type"]] = c
     checks = []
-    for t in list(required) + [t for t in by_type if t not in required]:
+    for t in required + [t for t in by_type if t not in required]:
         c = by_type.get(t)
         if c is None:  # required check stays visible even when evidence is missing (AT-05)
             checks.append({"id": f"chk_pending_{t}", "type": t, "result": "not_run", "reasons": ["evidence.missing"]})
@@ -213,8 +238,62 @@ def session_view(conn, session: dict) -> dict:
     }
 
 
+def _check_open_for_new_work(conn, tenant_id: str) -> None:
+    """Billing status and monthly cap. Serialises reservations so concurrent requests cannot exceed the cap."""
+    tenant = conn.execute("SELECT * FROM tenants WHERE id = %s", (tenant_id,)).fetchone()
+    if tenant["status"] != "active":
+        raise ApiError(403, "billing_hold" if tenant["status"] == "billing_hold" else "tenant_inactive",
+                       "New verifications are paused for this organisation.")
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext('vv_reserve:' || %s))", (tenant_id,))
+    used = conn.execute(
+        "SELECT coalesce(sum(CASE charge_type WHEN 'reservation' THEN 1 WHEN 'reservation_release' THEN -1 "
+        "ELSE 0 END), 0) AS n FROM usage_events WHERE tenant_id = %s AND created_at >= date_trunc('month', now())",
+        (tenant_id,)).fetchone()["n"]
+    if used >= tenant["monthly_session_cap"]:
+        raise ApiError(429, "quota.monthly_cap_reached", "The monthly verification cap for this organisation has been "
+                       "reached. Existing verifications are unaffected.")
+
+
+def _reserve(conn, tenant_id: str, session_id: str, amount_minor: int, reopened: int = 0) -> None:
+    conn.execute("INSERT INTO usage_events (tenant_id, id, session_id, ledger_key, charge_type, amount_minor) "
+                 "VALUES (%s,%s,%s,%s,'reservation',%s)",
+                 (tenant_id, new_id("use"), session_id, _ledger_key("reserve", session_id, reopened), amount_minor))
+
+
+def _ledger_key(kind: str, session_id: str, reopened: int) -> str:
+    return f"{kind}:{session_id}" + (f":r{reopened}" if reopened else "")
+
+
+def release_reservation(conn, session: dict) -> None:
+    """An expired verification is not charged. Runs once per opening of the verification."""
+    keys = [_ledger_key(k, session["id"], session["reopened_count"]) for k in ("reserve", "release")]
+    res = conn.execute("SELECT amount_minor FROM usage_events WHERE tenant_id = %s AND ledger_key = %s",
+                       (session["tenant_id"], keys[0])).fetchone()
+    if res:
+        conn.execute("INSERT INTO usage_events (tenant_id, id, session_id, ledger_key, charge_type, amount_minor) "
+                     "VALUES (%s,%s,%s,%s,'reservation_release',%s) ON CONFLICT DO NOTHING",
+                     (session["tenant_id"], new_id("use"), session["id"], keys[1], -res["amount_minor"]))
+
+
+def _expectations(definition: dict, body: dict) -> tuple[list[str], date | None, int | None]:
+    """What this request adds to the policy: (extra checks, expected date of birth, minimum age)."""
+    today = datetime.now(UTC).date()
+    expected = date.fromisoformat(body["expected_date_of_birth"]) if body.get("expected_date_of_birth") else None
+    if expected is not None:
+        if not plausible(expected, today):
+            raise ApiError(422, "expected_date_of_birth_invalid", "The expected date of birth is not possible.")
+        if age_on(expected, today) < ADULT_AGE:  # refused before anything is stored
+            raise ApiError(422, "adults_only", "Verifications are for people aged 18 or over.")
+    elif DATE_OF_BIRTH in definition["required_checks"]:
+        raise ApiError(422, "expected_date_of_birth_required", "This policy needs the expected date of birth.")
+    ages = [a for a in (definition.get("minimum_age"), body.get("minimum_age")) if a is not None]
+    extra = ([DATE_OF_BIRTH] if expected else []) + ([MINIMUM_AGE] if ages else [])
+    return [t for t in extra if t not in definition["required_checks"]], expected, max(ages, default=None)
+
+
 def create_session(conn, *, tenant_id: str, actor_id: str, body: dict, coverage: CoverageRegistry, environment: str,
-                   hosted_base_url: str, hosted_ttl: int, price_minor: int, request_id: str) -> tuple[int, dict]:
+                   hosted_base_url: str, hosted_ttl: int, price_minor: int, request_id: str,
+                   data_key: bytes, idempotency_key: str | None = None) -> tuple[int, dict]:
     tenant = conn.execute("SELECT * FROM tenants WHERE id = %s", (tenant_id,)).fetchone()
     if tenant["status"] != "active":
         raise ApiError(403, "billing_hold" if tenant["status"] == "billing_hold" else "tenant_inactive",
@@ -232,17 +311,9 @@ def create_session(conn, *, tenant_id: str, actor_id: str, body: dict, coverage:
     except UnsupportedCapability as exc:
         message = str(exc) + (f" Alternative: {exc.alternative}" if exc.alternative else "")
         raise ApiError(422, "policy.unsupported_region", message) from None
-
-    # Spend control: serialise reservations per tenant so concurrent requests cannot exceed the cap.
-    conn.execute("SELECT pg_advisory_xact_lock(hashtext('vv_reserve:' || %s))", (tenant_id,))
-    used = conn.execute(
-        "SELECT coalesce(sum(CASE charge_type WHEN 'reservation' THEN 1 WHEN 'reservation_release' THEN -1 "
-        "ELSE 0 END), 0) AS n FROM usage_events WHERE tenant_id = %s AND created_at >= date_trunc('month', now())",
-        (tenant_id,)).fetchone()["n"]
-    if used >= tenant["monthly_session_cap"]:
-        raise ApiError(429, "quota.monthly_cap_reached", "The monthly verification cap for this organisation has been "
-                       "reached. Existing verifications are unaffected.")
-
+    requested, expected, minimum_age = _expectations(definition, body)
+    return_id = return_addresses.resolve(conn, tenant_id, body["return_url"]) if "return_url" in body else None
+    _check_open_for_new_work(conn, tenant_id)
     pending = conn.execute(
         "SELECT 1 FROM subjects s JOIN deletion_jobs d ON d.tenant_id = s.tenant_id AND d.subject_id = s.id "
         "WHERE s.tenant_id = %s AND s.external_reference = %s AND d.state <> 'complete'",
@@ -258,19 +329,80 @@ def create_session(conn, *, tenant_id: str, actor_id: str, body: dict, coverage:
     session = conn.execute(
         "INSERT INTO sessions (tenant_id, id, subject_id, policy_row_id, policy_key, policy_version, "
         "external_reference, country, document_type, coverage_version, coverage_entry_id, provider, state, "
-        "hosted_token_hash, hosted_token_expires_at, expires_at) VALUES "
-        "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'created',%s, now() + make_interval(secs => %s), "
-        "now() + make_interval(secs => %s)) RETURNING *",
+        "hosted_token_hash, hosted_token_expires_at, expires_at, requested_checks, minimum_age, return_address_id) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'created',%s, now() + make_interval(secs => %s), "
+        "now() + make_interval(secs => %s),%s,%s,%s) RETURNING *",
         (tenant_id, session_id, subject["id"], policy["id"], policy["key"], policy["version"],
          body["external_reference"], body["country"], body["document_type"], coverage.version, entry.id,
-         entry.provider, crypto.token_hash(hosted_token), hosted_ttl, hosted_ttl)).fetchone()
-    conn.execute("INSERT INTO usage_events (tenant_id, id, session_id, ledger_key, charge_type, amount_minor) "
-                 "VALUES (%s,%s,%s,%s,'reservation',%s)",
-                 (tenant_id, new_id("use"), session_id, f"reserve:{session_id}", price_minor))
+         entry.provider, crypto.token_hash(hosted_token), hosted_ttl, hosted_ttl, requested, minimum_age,
+         return_id)).fetchone()
+    if expected is not None:
+        from vv.evidence import RETENTION_DAYS
+        expected_dates.store(conn, data_key, tenant_id=tenant_id, session_id=session_id, value=expected,
+                             days=RETENTION_DAYS, idempotency_key=idempotency_key)
+    _reserve(conn, tenant_id, session_id, price_minor)
     emit(conn, tenant_id, "verification.created", session_id, 1, {"state": "created", "reason_codes": []})
     audit(conn, tenant_id, "api_key", actor_id, "verification.create", "session", session_id, request_id=request_id)
-    return 201, {"session": session_view(conn, session),
-                 "hosted_url": f"{hosted_base_url.rstrip('/')}/v/{hosted_token}"}
+    return 201, _with_link(conn, session, hosted_base_url, hosted_token)
+
+
+def _with_link(conn, session: dict, hosted_base_url: str, hosted_token: str) -> dict:
+    return {"session": session_view(conn, session), "hosted_url": f"{hosted_base_url.rstrip('/')}/v/{hosted_token}"}
+
+
+def _reopen_state(conn, session: dict) -> str:
+    """Where an expired verification continues. Refused once a check was submitted without an outcome: going on
+    would mean a second supplier check for the same verification."""
+    latest = conn.execute("SELECT state FROM attempts WHERE tenant_id = %s AND session_id = %s ORDER BY sequence DESC "
+                          "LIMIT 1", (session["tenant_id"], session["id"])).fetchone()
+    if latest is None:
+        return "created"
+    if latest["state"] in ("creating", "error", "capturing"):
+        return "in_progress"
+    last = conn.execute("SELECT outcome FROM decisions WHERE tenant_id = %s AND session_id = %s ORDER BY revision DESC "
+                        "LIMIT 1", (session["tenant_id"], session["id"])).fetchone()
+    if latest["state"] == "completed" and last and last["outcome"] == "action_required":
+        return "action_required"
+    raise conflict("check_already_submitted", "A check was already submitted. Create a new verification.")
+
+
+def create_link(conn, *, tenant_id: str, actor_id: str, session_id: str, hosted_base_url: str, hosted_ttl: int,
+                request_id: str) -> tuple[int, dict]:
+    """A fresh one-use link for the same verification. The old link stops working; nothing new is charged."""
+    s = get_session(conn, tenant_id, session_id, for_update=True)
+    if s["state"] not in ("created", "in_progress", "action_required", "expired"):
+        raise conflict("link_not_available", "This verification is not waiting for the applicant.")
+    if s["evidence_access_blocked_at"] is not None:
+        raise conflict("subject_deletion_pending", "A deletion was requested for this reference.")
+    if s["links_created"] >= MAX_LINKS or conn.execute(
+            "SELECT %s < now() - make_interval(days => %s) AS old", (s["created_at"], MAX_OPEN_DAYS)).fetchone()["old"]:
+        raise conflict("link_limit_reached", "No more links for this verification. Create a new one.")
+    target = _reopen_state(conn, s) if s["state"] == "expired" else s["state"]
+    if target == "action_required" and not retries_left(conn, s):
+        raise conflict("retry_limit_reached", "The retry limit has been reached. Use your alternative route.")
+    if s["state"] == "expired":
+        _check_open_for_new_work(conn, tenant_id)
+        price = conn.execute("SELECT amount_minor FROM usage_events WHERE tenant_id = %s AND ledger_key = %s",
+                             (tenant_id, _ledger_key("reserve", session_id, 0))).fetchone()["amount_minor"]
+        s = transition(conn, s, target, emit_event=False, extra_sets=", reopened_count = reopened_count + 1")
+        _reserve(conn, tenant_id, session_id, price, s["reopened_count"])
+        emit(conn, tenant_id, "verification.reopened", session_id, s["version"], {"state": target, "reason_codes": []})
+    token = crypto.random_token(32)
+    s = conn.execute(
+        "UPDATE sessions SET hosted_token_hash = %s, hosted_token_used_at = NULL, links_created = links_created + 1, "
+        "hosted_token_expires_at = least(now() + make_interval(secs => %s), created_at + make_interval(days => %s)), "
+        "expires_at = greatest(expires_at, least(now() + make_interval(secs => %s), "
+        "created_at + make_interval(days => %s))), updated_at = now() WHERE tenant_id = %s AND id = %s RETURNING *",
+        (crypto.token_hash(token), hosted_ttl, MAX_OPEN_DAYS, hosted_ttl, MAX_OPEN_DAYS, tenant_id,
+         session_id)).fetchone()
+    audit(conn, tenant_id, "api_key", actor_id, "verification.link", "session", session_id, request_id=request_id)
+    return 201, _with_link(conn, s, hosted_base_url, token)
+
+
+def retries_left(conn, session: dict) -> bool:
+    policy = conn.execute("SELECT definition FROM policies WHERE tenant_id = %s AND id = %s",
+                          (session["tenant_id"], session["policy_row_id"])).fetchone()
+    return session["quality_retries_used"] < int(policy["definition"]["quality_retries"])
 
 
 def get_session(conn, tenant_id: str, session_id: str, *, for_update: bool = False) -> dict:
@@ -336,7 +468,8 @@ def evaluate_and_record(conn, session: dict) -> tuple[dict, Evaluation]:
                           (session["tenant_id"], session["policy_row_id"])).fetchone()
     checks = latest_checks(conn, session["tenant_id"], session["id"])
     views = [CheckView(c["id"], c["type"], c["result"], tuple(c["reasons"])) for c in checks]
-    result = evaluate(policy["definition"], views, quality_retries_used=session["quality_retries_used"])
+    definition = dict(policy["definition"], required_checks=required_checks(policy["definition"], session))
+    result = evaluate(definition, views, quality_retries_used=session["quality_retries_used"])
     if session["state"] != "processing":
         session = transition(conn, session, "processing")
     if result.outcome is None:
@@ -348,7 +481,8 @@ def evaluate_and_record(conn, session: dict) -> tuple[dict, Evaluation]:
         "VALUES (%s,%s,%s,%s,%s,'policy_engine',%s,'automated',%s,%s,%s,%s,%s,%s,%s)",
         (session["tenant_id"], new_id("dec"), session["id"], revision, result.outcome, ENGINE_VERSION,
          result.reason_codes, policy["id"], policy["key"], policy["version"], result.evidence_check_ids,
-         json.dumps({"engine": ENGINE_VERSION, "policy_digest": policy["definition_digest"], "steps": result.trace}),
+         json.dumps({"engine": ENGINE_VERSION, "policy_digest": policy["definition_digest"], "steps": result.trace,
+                     **({"requested_checks": session["requested_checks"]} if session["requested_checks"] else {})}),
          revision - 1 if revision > 1 else None))
     session = transition(conn, session, result.session_state, result.reason_codes)
     if session["state"] == "review_required":
@@ -377,7 +511,7 @@ def record_review_decision(conn, *, tenant_id: str, session_id: str, actor_id: s
         raise ApiError(422, "evidence_unknown", "Evidence references must belong to this verification.")
     policy = conn.execute("SELECT * FROM policies WHERE tenant_id = %s AND id = %s",
                           (tenant_id, session["policy_row_id"])).fetchone()
-    required = policy["definition"]["required_checks"]
+    required = required_checks(policy["definition"], session)
     latest = {c["type"]: c for c in checks}
     failing = [t for t in required if t not in latest or latest[t]["result"] != "pass"]
     reason_codes: list[str] = []

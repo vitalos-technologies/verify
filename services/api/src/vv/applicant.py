@@ -11,9 +11,11 @@ from dataclasses import dataclass
 
 from vv import crypto
 from vv.db import Database
+from vv.domain.expectations import COMPARED
 from vv.errors import ApiError, conflict
 from vv.ids import new_id
 from vv.providers.base import ProviderAdapter, ProviderUnavailable
+from vv.return_addresses import for_applicant
 from vv.service import audit, get_session, transition
 
 NOTICE_VERSION = "notice-synthetic-1"  # placeholder: real notices need controller-approved wording (M05)
@@ -88,22 +90,25 @@ def applicant_view(conn, ctx: ApplicantContext) -> dict:
         "AND result = 'pass'", (ctx.tenant_id, ctx.session_id))}
     # Applicant-safe status only: no internal fraud detail or reason codes.
     applicant_status = {
-        "created": "not_started", "in_progress": "in_progress", "processing": "submitted", "error": "submitted",
+        "created": "not_started", "in_progress": "in_progress", "processing": "submitted", "error": "delayed",
         "review_required": "submitted", "action_required": "action_required", "approved": "completed",
         "declined": "completed", "expired": "expired", "cancelled": "cancelled",
     }[s["state"]]
+    if applicant_status == "action_required" and s["quality_retries_used"] >= int(policy["quality_retries"]):
+        applicant_status = "retry_limit"
     return {
         "requesting_organisation": tenant["name"],
         "purpose": "Identity check for onboarding",
         "expires_at": s["expires_at"].strftime("%Y-%m-%dT%H:%M:%SZ"),
         "status": applicant_status,
         "document": {"country": s["country"], "type": s["document_type"]},
-        "required_steps": [c for c in policy["required_checks"]],
+        "required_steps": [c for c in policy["required_checks"] if c not in COMPARED],
         "notice_version": NOTICE_VERSION,
         "notice_acknowledged": ack is not None,
         "contact_verified": sorted(contact),
         "alternative_route": "If you cannot complete this online, contact the requesting organisation for its "
                              "alternative identity check.",
+        "return_to": for_applicant(conn, ctx.tenant_id, s["return_address_id"]),
     }
 
 

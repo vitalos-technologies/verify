@@ -24,6 +24,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
   const [evidence, setEvidence] = useState<{ id: string; kind: string; available: boolean }[]>([]);
   const [why, setWhy] = useState("");
   const [shown, setShown] = useState<Record<string, string>>({});
+  const [expected, setExpected] = useState("");
 
   const load = useCallback(async () => {
     const [sv, t, m] = await Promise.all([
@@ -49,6 +50,10 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
     const r = await con<{ download_path: string }>(`/evidence/${eid}/reveal`, { reason: why });
     setShown((x) => ({ ...x, [eid]: r.download_path }));
   }, "Access logged");
+  const viewExpected = () => act(async () => {
+    setExpected((await con<{ expected_date_of_birth: string }>(`/verifications/${id}/expected-date-of-birth/reveal`, { reason: why })).expected_date_of_birth);
+  }, "Access logged");
+  const comparesDate = s.checks.some((c) => c.type === "date_of_birth_match");
   const decide = () => act(() => con(`/reviews/${review!.id}/decision`, {
     expected_revision: s.revision, outcome, method, reason, evidence_ids: checkIds, lock_version: review!.lock_version,
   }), method === "alternative_method" && outcome === "approved" ? "Sent for second review" : "Decision recorded");
@@ -73,7 +78,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
         {evidence.length > 0 && (
           <section className="panel" aria-labelledby="ev-h">
             <h2 id="ev-h">Evidence</h2>
-            {Object.keys(shown).length === 0 && evidence.some((e) => e.available) && (<>
+            {(Object.keys(shown).length === 0 || (comparesDate && !expected)) && evidence.some((e) => e.available) && (<>
               <label htmlFor="why">Reason for viewing</label>
               <input id="why" type="text" value={why} onChange={(e) => setWhy(e.target.value)} />
             </>)}
@@ -88,6 +93,13 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
                 </div>
               ))}
             </div>
+            {comparesDate && (
+              <div className="list" style={{ marginTop: 12 }}><div className="row">
+                <span className="grow">Expected date of birth</span>
+                {expected ? <strong className="num">{new Date(expected).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}</strong>
+                  : <button className="btn secondary" disabled={why.trim().length < 10} onClick={viewExpected}>View date</button>}
+              </div></div>
+            )}
           </section>
         )}
         <section className="panel" aria-labelledby="tl-h">

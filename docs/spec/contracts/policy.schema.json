@@ -20,11 +20,19 @@
           "face_match",
           "liveness",
           "email",
-          "phone"
+          "phone",
+          "date_of_birth_match",
+          "minimum_age"
         ]
       },
       "minItems": 1,
       "uniqueItems": true
+    },
+    "minimum_age": {
+      "type": "integer",
+      "minimum": 18,
+      "maximum": 99,
+      "description": "Stated if, and only if, minimum_age is a required check. Never below 18 (adult-only scope). Added in contract 1.2.0."
     },
     "quality_retries": {
       "type": "integer",

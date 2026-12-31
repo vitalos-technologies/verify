@@ -10,7 +10,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from vv import auth, service
-from vv.config import load_settings
+from vv.config import SERVICE_ROOT, load_settings
 from vv.domain.coverage import CoverageRegistry
 from vv.ids import new_id
 from vv.migrate import apply_migrations
@@ -20,6 +20,8 @@ DEV_POLICY = {
     "quality_retries": 2, "uncertain_action": "review_required", "coverage_version": "pilot_1",
     "retention_profile": "pilot_proposed_30d",
 }
+
+ADULT_POLICY = json.loads((SERVICE_ROOT / "config/policies/adult_identity.v1.json").read_text())
 
 
 def owner_conn(dsn: str) -> psycopg.Connection:
@@ -60,6 +62,8 @@ def seed_dev(dsn: str) -> dict:
         conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tid,))
         service.create_policy_draft(conn, tid, DEV_POLICY)
         service.publish_policy(conn, tid, DEV_POLICY["id"], 1, coverage, settings.session_price_minor)
+        service.create_policy_draft(conn, tid, ADULT_POLICY)
+        service.publish_policy(conn, tid, ADULT_POLICY["id"], 1, coverage, settings.session_price_minor)
         _, raw = auth.create_api_key(conn, settings.hmac_pepper, settings.environment, tid,
                                      sorted(auth.API_SCOPES), "dev seed", "vv-admin")
     with owner_conn(dsn) as conn:
@@ -98,6 +102,8 @@ def seed_demo(dsn: str) -> dict:
         conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tid,))
         service.create_policy_draft(conn, tid, DEV_POLICY)
         service.publish_policy(conn, tid, DEV_POLICY["id"], 1, coverage, settings.session_price_minor)
+        service.create_policy_draft(conn, tid, ADULT_POLICY)
+        service.publish_policy(conn, tid, ADULT_POLICY["id"], 1, coverage, settings.session_price_minor)
         _, key = auth.create_api_key(conn, settings.hmac_pepper, settings.environment, tid, sorted(auth.API_SCOPES),
                                      "demo", "vv-admin")
     app = create_app(settings)

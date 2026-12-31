@@ -17,6 +17,7 @@
         "verification.completed",
         "verification.expired",
         "verification.cancelled",
+        "verification.reopened",
         "deletion.updated"
       ]
     },

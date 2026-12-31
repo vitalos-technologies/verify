@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Vitalos Verify proposed public API",
-  "version": "1.1.0"
+  "version": "1.2.0"
  },
  "servers": [
   {
@@ -356,7 +356,8 @@
        "type": "string"
       }
      }
-    ]
+    ],
+    "description": "Polling this with a sessions:read key is a full alternative to webhooks. Every answer carries RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset (600 requests a minute per key); 429 adds Retry-After in seconds."
    }
   },
   "/v1/verifications/{id}/decisions": {
@@ -954,6 +955,438 @@
      }
     }
    }
+  },
+  "/v1/verifications/{id}/links": {
+   "post": {
+    "operationId": "createVerificationLink",
+    "summary": "Create a fresh one-use link for the same verification",
+    "description": "For a verification in created, in_progress or action_required, or one whose link ran out before a check was submitted. The old link stops working. Never a second charge. 409 codes: link_not_available, check_already_submitted, retry_limit_reached, link_limit_reached, subject_deletion_pending.",
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 8,
+       "maxLength": 128
+      }
+     },
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreateSessionResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Invalid request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Forbidden",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Conflict",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Unsupported capability",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Rate limit",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/return-addresses": {
+   "post": {
+    "operationId": "createReturnAddress",
+    "summary": "Register an address applicants may return to",
+    "description": "Needs the scope return_addresses:manage. At most 20 active addresses.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReturnAddressRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReturnAddress"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Invalid request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Forbidden",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Conflict",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Unsupported capability",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Rate limit",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "operationId": "listReturnAddresses",
+    "summary": "List registered return addresses",
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReturnAddressList"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Invalid request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Forbidden",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Conflict",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Unsupported capability",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Rate limit",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/return-addresses/{id}": {
+   "delete": {
+    "operationId": "deleteReturnAddress",
+    "summary": "Stop offering a return address",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Accepted"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Invalid request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Forbidden",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Conflict",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Unsupported capability",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Rate limit",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {
@@ -1005,7 +1438,24 @@
       "pattern": "^[A-Z]{2}$"
      },
      "document_type": {
-      "type": "string"
+      "type": "string",
+      "description": "passport, driving_licence or identity_card, where the coverage matrix allows it."
+     },
+     "expected_date_of_birth": {
+      "type": "string",
+      "format": "date",
+      "description": "Optional (required by some policies). Date the document must show, YYYY-MM-DD, of a person aged 18 or over. Sealed, erased after 30 days or on deletion, never returned. The answer is the check date_of_birth_match."
+     },
+     "minimum_age": {
+      "type": "integer",
+      "minimum": 18,
+      "maximum": 99,
+      "description": "Optional. Can raise the policy's minimum age, never lower it. The answer is the check minimum_age. Not age assurance."
+     },
+     "return_url": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Optional. Must equal an address registered with createReturnAddress. Shown to the applicant at the end; carries no result."
      }
     },
     "required": [
@@ -1035,7 +1485,9 @@
        "database",
        "nfc",
        "age",
-       "digital_id"
+       "digital_id",
+       "date_of_birth_match",
+       "minimum_age"
       ]
      },
      "result": {
@@ -1063,7 +1515,8 @@
      "type",
      "result",
      "reasons"
-    ]
+    ],
+    "description": "pass is yes, fail is no; inconclusive, error and not_run mean not known. Reasons for date_of_birth_match: date_of_birth.matches, date_of_birth.mismatch, date_of_birth.not_known. For minimum_age: age.minimum_reached, age.below_minimum, age.not_known. Both appear only when the request or the policy asks for them (1.2.0)."
    },
    "Session": {
     "type": "object",
@@ -1407,6 +1860,70 @@
      "actor_type",
      "reason_codes",
      "decided_at"
+    ]
+   },
+   "ReturnAddressRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "url": {
+      "type": "string",
+      "format": "uri",
+      "maxLength": 500,
+      "pattern": "^https?://",
+      "description": "Plain https address without user name, query or fragment. http only for localhost outside staging and production."
+     },
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "Shown to the applicant as: Back to <name>."
+     }
+    },
+    "required": [
+     "url",
+     "name"
+    ]
+   },
+   "ReturnAddress": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string",
+      "format": "uri"
+     },
+     "name": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "url",
+     "name",
+     "created_at"
+    ]
+   },
+   "ReturnAddressList": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/ReturnAddress"
+      }
+     }
+    },
+    "required": [
+     "items"
     ]
    }
   }

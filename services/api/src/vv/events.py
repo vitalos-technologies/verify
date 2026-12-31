@@ -7,15 +7,19 @@ from the provider, binds it to the attempt and evaluates the session's frozen po
 
 from __future__ import annotations
 
-from vv import crypto
+from datetime import UTC, datetime
+
+from vv import crypto, expected_dates
 from vv.db import Database
+from vv.domain.expectations import COMPARE_VERSION, COMPARED, compare
 from vv.errors import ApiError
 from vv.ids import new_id
 from vv.log import log
-from vv.providers.base import EventRejected, ProviderAdapter, ProviderUnavailable
-from vv.service import TERMINAL, evaluate_and_record, get_session, transition
+from vv.providers.base import EventRejected, Observation, ProviderAdapter, ProviderUnavailable
+from vv.service import TERMINAL, evaluate_and_record, get_session, release_reservation, required_checks, transition
 
-MAX_FETCH_ATTEMPTS = 5
+MAX_FETCH_ATTEMPTS = 5  # then the session shows `error`; the worker keeps asking until the session expires
+OUTAGE_RECHECK_SECONDS = 900
 MAX_PENDING_POLLS = 120  # ~1 hour at 30 s; afterwards the event fails and session expiry applies
 CLAIM_LEASE_SECONDS = 300
 RETRY_BACKOFF_SECONDS = [5, 30, 120, 600, 1800]
@@ -50,7 +54,7 @@ def _finish(db: Database, provider: str, event_id: str, state: str, note: str, t
 
 
 def process_event(db: Database, providers: dict[str, ProviderAdapter], provider_name: str, event_id: str,
-                  store=None) -> str:
+                  store=None, data_key: bytes | None = None) -> str:
     # Atomic claim with a lease: only one worker processes an event; a crashed worker's claim expires.
     with db.system_tx() as conn:
         ev = conn.execute(
@@ -83,9 +87,13 @@ def process_event(db: Database, providers: dict[str, ProviderAdapter], provider_
                 if s["state"] in ("in_progress", "processing"):
                     if s["state"] == "in_progress":
                         s = transition(conn, s, "processing")
-                    transition(conn, s, "error", ["provider.unavailable"], emit_event=False)
-            return _finish(db, provider_name, event_id, "failed", "provider unavailable after retries",
-                           tenant_id, session_id)
+                    s = transition(conn, s, "error", ["provider.unavailable"], emit_event=False)
+            if s["state"] != "error":  # decided, cancelled or expired meanwhile
+                return _finish(db, provider_name, event_id, "failed", "provider unavailable after retries",
+                               tenant_id, session_id)
+            # The same submitted check is collected once the supplier is back: no new capture, no second paid check.
+            _retry(db, provider_name, event_id, OUTAGE_RECHECK_SECONDS, tenant_id, session_id)
+            return "retry"
         _retry(db, provider_name, event_id, RETRY_BACKOFF_SECONDS[min(attempts - 1, len(RETRY_BACKOFF_SECONDS) - 1)],
                tenant_id, session_id)
         return "retry"
@@ -111,6 +119,9 @@ def process_event(db: Database, providers: dict[str, ProviderAdapter], provider_
         elif s["state"] in TERMINAL or s["state"] in ("review_required", "action_required"):
             note = "late event for decided session; decision unchanged"
             conn_state = "ignored"
+            if s["state"] == "expired":  # the capture is used up, so a fresh link must not resume it
+                conn.execute("UPDATE attempts SET state = 'submitted' WHERE tenant_id = %s AND id = %s "
+                             "AND state = 'capturing'", (tenant_id, attempt_id))
         elif attempt["sequence"] != latest_seq or attempt["state"] == "superseded":
             note, conn_state = "event for superseded attempt", "ignored"
         else:
@@ -124,6 +135,7 @@ def process_event(db: Database, providers: dict[str, ProviderAdapter], provider_
                     (tenant_id, f"chk_{observation.observation_id}_{c.type}"[:120], session_id, attempt_id, c.type,
                      c.result, list(c.reasons), provider_name, observation.provider_version, c.model_version,
                      c.score, c.score_type, observation.observation_id))
+            _record_comparisons(conn, s, attempt_id, observation, data_key)
             conn.execute("UPDATE attempts SET state = 'completed' WHERE tenant_id = %s AND id = %s",
                          (tenant_id, attempt_id))
             if store is not None:
@@ -139,6 +151,27 @@ def process_event(db: Database, providers: dict[str, ProviderAdapter], provider_
     return _finish(db, provider_name, event_id, conn_state, note, tenant_id, session_id)
 
 
+def _record_comparisons(conn, s: dict, attempt_id: str, observation: Observation, data_key: bytes | None) -> None:
+    """Date of birth and minimum age, as checks of their own. The date on the document is used here and dropped."""
+    policy = conn.execute("SELECT definition FROM policies WHERE tenant_id = %s AND id = %s",
+                          (s["tenant_id"], s["policy_row_id"])).fetchone()["definition"]
+    wanted = [t for t in required_checks(policy, s) if t in COMPARED]
+    if not wanted:
+        return
+    if data_key is None:
+        raise RuntimeError("data key required to compare the expected date")
+    document = next(((c.result, c.reasons) for c in observation.checks if c.type == "government_id"), None)
+    for c in compare(wanted, government_id=document, on_document=observation.document_date_of_birth,
+                     expected=expected_dates.read(conn, data_key, s["tenant_id"], s["id"]),
+                     minimum_age=s["minimum_age"], today=datetime.now(UTC).date()):
+        conn.execute(
+            "INSERT INTO checks (tenant_id, id, session_id, attempt_id, type, result, reasons, provider, "
+            "provider_version, observation_id) VALUES (%s,%s,%s,%s,%s,%s,%s,'vitalos_compare',%s,%s) "
+            "ON CONFLICT DO NOTHING",
+            (s["tenant_id"], new_id("chk"), s["id"], attempt_id, c.type, c.result, list(c.reasons), COMPARE_VERSION,
+             observation.observation_id))
+
+
 def _retry(db: Database, provider: str, event_id: str, delay: float, tenant_id: str | None = None,
            session_id: str | None = None) -> None:
     with db.system_tx() as conn:
@@ -149,7 +182,8 @@ def _retry(db: Database, provider: str, event_id: str, delay: float, tenant_id: 
     log("provider_event.retry", provider=provider, event_id=event_id)
 
 
-def process_due_events(db: Database, providers: dict[str, ProviderAdapter], limit: int = 50, store=None) -> int:
+def process_due_events(db: Database, providers: dict[str, ProviderAdapter], limit: int = 50, store=None,
+                       data_key: bytes | None = None) -> int:
     with db.system_tx() as conn:
         due = list(conn.execute("SELECT provider, event_id, attempts FROM provider_events WHERE processing_state IN "
                                 "('pending','retry','processing') AND next_attempt_at <= now() "
@@ -158,7 +192,7 @@ def process_due_events(db: Database, providers: dict[str, ProviderAdapter], limi
         if row["provider"] not in providers:
             continue
         try:
-            process_event(db, providers, row["provider"], row["event_id"], store)
+            process_event(db, providers, row["provider"], row["event_id"], store, data_key)
         except Exception as exc:  # noqa: BLE001 - one bad event must not stall the queue (D1)
             log("provider_event.failed_unexpectedly", provider=row["provider"], event_id=row["event_id"],
                 error_type=type(exc).__name__)
@@ -181,13 +215,8 @@ def expire_sessions(worker_db: Database, limit: int = 100) -> int:
     for r in rows:
         with worker_db.tenant_tx(r["tenant_id"]) as conn:
             s = get_session(conn, r["tenant_id"], r["id"], for_update=True)
-            if s["state"] not in ("created", "in_progress", "action_required", "processing", "error"):
-                continue
-            transition(conn, s, "expired", ["session.expired"])
-            res = conn.execute("SELECT amount_minor FROM usage_events WHERE tenant_id = %s AND ledger_key = %s",
-                               (r["tenant_id"], f"reserve:{r['id']}")).fetchone()
-            if res:
-                conn.execute("INSERT INTO usage_events (tenant_id, id, session_id, ledger_key, charge_type, "
-                             "amount_minor) VALUES (%s,%s,%s,%s,'reservation_release',%s) ON CONFLICT DO NOTHING",
-                             (r["tenant_id"], new_id("use"), r["id"], f"release:{r['id']}", -res["amount_minor"]))
+            due = conn.execute("SELECT %s < now() AS due", (s["expires_at"],)).fetchone()["due"]
+            if not due or s["state"] not in ("created", "in_progress", "action_required", "processing", "error"):
+                continue  # decided meanwhile, or a fresh link extended it
+            release_reservation(conn, transition(conn, s, "expired", ["session.expired"]))
     return len(rows)

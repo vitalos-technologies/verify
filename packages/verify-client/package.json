@@ -1,10 +1,16 @@
 {
   "name": "@vitalos/verify-client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Server-side client for Vitalos Verify (used by Vitalos Workforce). Identity status only; never work eligibility.",
+  "description": "Server-side client for Vitalos Verify: Node (.) and Cloudflare Workers (./web). Identity status only; never work eligibility.",
   "type": "module",
   "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./web": "./src/web.ts",
+    "./src/index.ts": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "typecheck": "tsc --noEmit"

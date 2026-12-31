@@ -102,6 +102,7 @@ Each customer is a separate tenant. Every tenant table carries `tenant_id` with 
 | Customer reference | `external_reference` | No (pseudonymous if customer follows guidance) | Redacted on deletion; outcome kept (IMP-12) |
 | Contact data | Applicant email | No | Stored as keyed hash only |
 | Identity attributes | Name, date of birth, document number, nationality, expiry (as extracted by supplier) | No, but high-risk | 30 days after final decision |
+| Expected date of birth (optional, sent by the customer) | Date of birth of an adult, compared with the document. The date read from the document for this comparison is not stored | No, but high-risk | 30 days after creation, or on deletion; sealed; never sent to the supplier |
 | Document images | Passport / driving licence images | No, but high-risk (fraud value) | 30 days after final decision |
 | **Biometric data** | Selfie, liveness frames/video, face templates or match scores created by the supplier | **Yes — Art. 9 when used to uniquely identify** | 30 days after final decision (Vitalos copies); supplier copies per supplier contract [RFI] |
 | Device / session signals | IP-derived rate-limit keys, user agent, capture metadata | No | Rate-limit windows are short-lived; raw supplier callback bodies 7 days (proposed, spec 06) |

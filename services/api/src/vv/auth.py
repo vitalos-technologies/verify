@@ -14,7 +14,7 @@ from vv.errors import ApiError, forbidden, unauthenticated
 from vv.ids import new_id
 
 API_SCOPES = frozenset({"sessions:create", "sessions:read", "decisions:write", "deletions:create",
-                        "deletions:read", "webhooks:manage"})
+                        "deletions:read", "webhooks:manage", "return_addresses:manage"})
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "owner": frozenset({"billing:manage", "legal_holds:manage",
@@ -31,7 +31,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
 ROLE_API_SCOPES: dict[str, frozenset[str]] = {
     "owner": API_SCOPES,
     "administrator": frozenset({"sessions:create", "sessions:read", "decisions:write"}),
-    "developer": frozenset({"sessions:create", "sessions:read", "webhooks:manage", "deletions:read"}),
+    "developer": frozenset({"sessions:create", "sessions:read", "webhooks:manage", "deletions:read",
+                            "return_addresses:manage"}),
     "reviewer": frozenset(),
     "auditor": frozenset(),
 }

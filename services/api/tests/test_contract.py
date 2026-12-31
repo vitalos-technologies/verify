@@ -12,7 +12,8 @@ from vv.config import SERVICE_ROOT
 OPENAPI = json.loads((SERVICE_ROOT.parent.parent / "docs/spec/contracts/openapi.json").read_text())
 IMPLEMENTED = {"createVerification", "listVerifications", "getVerification", "recordReviewDecision",
                "requestDeletion", "getDeletion",
-               "createWebhookEndpoint", "replayWebhook"}
+               "createWebhookEndpoint", "replayWebhook", "createVerificationLink", "createReturnAddress",
+               "listReturnAddresses", "deleteReturnAddress"}
 NOT_YET: dict[str, str] = {}
 
 
@@ -70,6 +71,25 @@ def test_payloads_match_schemas(client, worker, make_tenant, settings):
                 client.get("/v1/verifications"),
                 client.post("/v1/verifications", json={"nope": 1}, headers={**t.headers, **idem()})):
         check(bad.json(), "Error")
+
+
+def test_expectation_link_and_return_payloads_match_schemas(client, make_tenant):
+    from vv.admin import ADULT_POLICY
+    t = make_tenant(policy=ADULT_POLICY)
+    address = {"url": "https://app.customer-a.example/welcome", "name": "Customer A"}
+    check(address, "ReturnAddressRequest")
+    made = client.post("/v1/return-addresses", json=address, headers=t.headers).json()
+    check(made, "ReturnAddress")
+    check(client.get("/v1/return-addresses", headers=t.headers).json(), "ReturnAddressList")
+    body = {"external_reference": "r", "policy_id": "adult_identity", "policy_version": 1, "country": "ZZ",
+            "document_type": "identity_card", "expected_date_of_birth": "1990-01-01", "minimum_age": 18,
+            "return_url": address["url"]}
+    check(body, "CreateSession")
+    created = client.post("/v1/verifications", json=body, headers={**t.headers, **idem()}).json()
+    check(created, "CreateSessionResponse")
+    r = client.post(f"/v1/verifications/{created['session']['id']}/links", headers={**t.headers, **idem()})
+    check(r.json(), "CreateSessionResponse")
+    check(client.delete(f"/v1/return-addresses/{made['id']}", headers=t.headers).json(), "Accepted")
 
 
 def test_dev_only_routes_not_exposed_by_default(client):

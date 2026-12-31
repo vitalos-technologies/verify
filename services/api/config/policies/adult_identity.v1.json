@@ -1,0 +1,10 @@
+{
+  "id": "adult_identity",
+  "version": 1,
+  "required_checks": ["government_id", "face_match", "liveness", "date_of_birth_match", "minimum_age"],
+  "minimum_age": 18,
+  "quality_retries": 2,
+  "uncertain_action": "review_required",
+  "coverage_version": "pilot_1",
+  "retention_profile": "pilot_proposed_30d"
+}

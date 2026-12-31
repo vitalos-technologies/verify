@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, date, datetime
 
 from vv import crypto
 from vv.db import Database
@@ -40,8 +41,13 @@ SCENARIOS: dict[str, list[tuple[str, str, tuple[str, ...]]]] = {
                             ("liveness", P, ())],
     "low_quality": [("government_id", INC, ("capture.low_quality",)), ("face_match", "not_run", ()),
                     ("liveness", P, ())],
+    # The three below differ only in the date of birth that the synthetic document shows (document_date).
+    "wrong_date_of_birth": [("government_id", P, ()), ("face_match", P, ()), ("liveness", P, ())],
+    "under_18": [("government_id", P, ()), ("face_match", P, ()), ("liveness", P, ())],
+    "date_of_birth_unreadable": [("government_id", P, ()), ("face_match", P, ()), ("liveness", P, ())],
     "provider_error": [("government_id", E, ("provider.unavailable",)), ("face_match", P, ()), ("liveness", P, ())],
 }
+SYNTHETIC_DATE_OF_BIRTH = date(1990, 1, 1)  # printed on every synthetic document; belongs to nobody
 OUTAGE_SCENARIO = "provider_outage"  # fetch_result raises ProviderUnavailable
 
 
@@ -49,6 +55,16 @@ def _specimen(label: str) -> bytes:
     """A synthetic placeholder image. Contains no person or document data."""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="100%" height="100%" '
             f'fill="#eee"/><text x="16" y="104" font-family="sans-serif" font-size="16">{label}</text></svg>').encode()
+
+
+def document_date(scenario: str) -> date | None:
+    if scenario in ("date_of_birth_unreadable", "low_quality", "provider_error"):
+        return None
+    if scenario == "wrong_date_of_birth":
+        return date(1985, 5, 5)
+    if scenario == "under_18":  # always 17 years old, whatever the day
+        return date(datetime.now(UTC).year - 17, 1, 1)
+    return SYNTHETIC_DATE_OF_BIRTH
 
 
 class DummyProvider:
@@ -114,7 +130,7 @@ class DummyProvider:
         evidence = (("document_front", _specimen("SYNTHETIC DOCUMENT SPECIMEN"), "image/svg+xml"),
                     ("selfie", _specimen("SYNTHETIC SELFIE PLACEHOLDER"), "image/svg+xml"))
         return Observation(f"obs_{provider_reference}", provider_reference, "completed", PROVIDER_VERSION, checks,
-                           evidence)
+                           evidence, document_date(row["scenario"]))
 
     def request_deletion(self, provider_reference: str, *, correlation_id: str) -> str:
         with self.db.system_tx() as conn:

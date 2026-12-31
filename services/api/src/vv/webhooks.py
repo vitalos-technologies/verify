@@ -28,7 +28,7 @@ from vv.log import log
 
 EVENT_TYPES = frozenset({"verification.created", "verification.processing", "verification.action_required",
                          "verification.review_required", "verification.completed", "verification.expired",
-                         "verification.cancelled", "deletion.updated"})
+                         "verification.cancelled", "verification.reopened", "deletion.updated"})
 RETRY_SCHEDULE = [0, 60, 300, 1800, 7200, 28800, 86400]  # seconds after previous attempt
 MAX_ATTEMPTS = len(RETRY_SCHEDULE)
 
