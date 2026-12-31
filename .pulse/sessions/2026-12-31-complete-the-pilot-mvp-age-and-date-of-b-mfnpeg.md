@@ -9,7 +9,7 @@ branch: claude/verify-mvp
 title: Complete the pilot MVP: age and date-of-birth checks, return address, fresh links, polling, client, remaining states
 status: done
 started: 2026-12-31T08:39Z
-updated: 2026-12-31T10:38Z
+updated: 2026-12-31T12:05Z
 prs:
 ---
 
@@ -17,7 +17,6 @@ prs:
 Complete the pilot MVP: age and date-of-birth checks, return address, fresh links, polling, client, remaining states
 
 ## Next
-- Build the one-server set-up once the Owner has chosen that size
 
 ## Needs Temitope
 - Choose the supplier and send the prepared email (Pulse note of 31 Dec 2026)
@@ -39,3 +38,4 @@ Complete the pilot MVP: age and date-of-birth checks, return address, fresh link
 - 2026-12-31 10:28Z: Second review of the check by hand: every proven finding fixed with a test; 522 API and 35 browser tests pass
 - 2026-12-31 10:34Z: New deletion requests can no longer wait behind older jobs; all 524 API tests pass in one run
 - 2026-12-31 10:38Z: Status done: Pilot MVP and the check by hand are built on made-up data; all checks green at 05f5a8c; waiting for the Owner's decisions
+- 2026-12-31 12:05Z: Paused: nothing new until the Owner asks; the branch is complete

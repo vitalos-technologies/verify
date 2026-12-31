@@ -22,8 +22,8 @@ Vitalos Verify is a multi-tenant identity-verification platform, sold on its own
 - Work is on branch `claude/verify-mvp`. No pull request is open for it.
 
 ## Next
-- Owner: the eight steps for a first pilot of about ten people (docs/owner-actions.md).
-- Engineering: the package for one small server, once the Owner has chosen that size.
+- Paused on 31 Dec 2026: nothing new is started until the Owner asks for it. The branch is complete and its checks are green.
+- When it resumes: the steps for a first pilot (docs/owner-actions.md), then the package for one small server.
 - Manual accessibility tests on real devices and screen readers.
 - Other follow-ups: tracked privately on Pulse.
 
