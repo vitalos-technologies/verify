@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-03",
+  "updated": "2026-12-31",
   "note": "Repository-side status tracker. docs/spec/delivery/tasks.json stays the planning baseline (all planned). Status here is set only from evidence in this repository. 'implemented' = code+tests exist; 'verified' = independent verifier pass recorded; nothing is 'deployed'. Mocks are labelled as mocks.",
   "milestone_gates": {
     "M00": "not_met: cost cap approved 3 Dec 2026; needs founder evidence (interviews, segment, owners)",
@@ -51,9 +51,10 @@
     "M01-T01": {
       "status": "in_progress",
       "evidence": [
-        "docs/procurement/supplier-scorecard.md (desk research, 10 Nov 2026)"
+        "docs/procurement/supplier-scorecard.md (desk research, 10 Nov 2026)",
+        "docs/procurement/supplier-scorecard.md refresh note (31 Dec 2026)"
       ],
-      "recommendation": "Primary Regula (self-hosted in our eu-west-2 account), fallback Innovatrics; Yoti/Stripe only with written changes to terms",
+      "recommendation": "Refreshed 31 Dec 2026; the 10 Nov ranking is superseded. Detail held privately on Pulse. Owner chooses.",
       "gap": "Approved 3 Dec 2026. Owner sends the RFIs (docs/procurement/rfi-email-drafts.md); supplier answers pending."
     },
     "M01-T02": {
@@ -68,7 +69,8 @@
       "evidence": [
         "services/api/config/coverage/registry.json",
         "tests/test_units.py::test_registry_real_entries_default_disabled",
-        "tests/test_at03_sessions.py::test_unsupported_scope_rejected_before_capture_or_charge"
+        "tests/test_at03_sessions.py::test_unsupported_scope_rejected_before_capture_or_charge",
+        "synthetic identity card added; every real entry still disabled"
       ],
       "gap": "Real entries are placeholders (provider 'unselected', disabled) until M01-T01/T02 evidence exists."
     },
@@ -113,23 +115,33 @@
         "services/api/migrations/0001_foundation.sql",
         "tests/test_at01_isolation.py"
       ],
-      "gap": "Private evidence storage (S3) design not implemented: no evidence objects are stored yet."
+      "gap": "S3 evidence store is written and tested against a fake client; no real bucket exists."
     },
     "M02-T04": {
       "status": "blocked",
       "reason": "Owner: AWS accounts, state bucket, approved monthly cap and certificate needed before plan/apply.",
       "done": [
-        "infra/terraform modules (network, database, evidence_storage, queues, observability, budget, compute) + envs/staging, validated in CI only",
-        "policy_check.py guard rails (13 checks)",
-        "docs/infrastructure/aws-setup.md + infra/terraform/bootstrap (state bucket, lock table, GitHub OIDC plan role); tombstone bucket with object lock; evidence/tombstone env wired"
+        "Terraform modules (network, database, evidence_storage incl. tombstone bucket with object lock, queues, secrets, registry, observability, budget, compute) + envs/staging",
+        "per-task roles and secrets, one-off release task, offline wiring test with a mocked provider, 18 guard-rail checks",
+        "Dockerfiles for API/worker and web; both images built and started locally in staging mode (read-only, non-root)",
+        "docs/infrastructure/aws-setup.md + infra/terraform/bootstrap (state bucket, lock table, GitHub OIDC plan role)"
       ],
-      "gap": "Never planned or applied. App S3 evidence store and SQS transport adapters not yet implemented (dev uses local sealed store and DB queues)."
+      "gap": "Never planned against AWS or applied. SQS transport not implemented (database queues, IMP-03)."
     },
     "M03-T01": {
       "status": "implemented",
       "evidence": [
         "tests/test_at03_sessions.py",
-        "tests/test_flow.py"
+        "tests/test_flow.py",
+        "services/api/migrations/0012_expectations_links_returns.sql",
+        "tests/test_links_returns_polling.py",
+        "tests/test_expectations.py"
+      ],
+      "done": [
+        "expected date of birth and minimum age (IMP-21, IMP-22)",
+        "registered return address (IMP-23)",
+        "fresh one-use link without a second charge (IMP-24)",
+        "polling with visible rate limits (IMP-25)"
       ]
     },
     "M03-T02": {
@@ -138,14 +150,16 @@
         "apps/web (Next.js 16.4.3)",
         "services/api/migrations/0002_applicant_handoff.sql",
         "services/api/tests/test_handoff.py",
-        "apps/web/e2e/applicant.spec.ts"
+        "apps/web/e2e/applicant.spec.ts",
+        "apps/web/e2e/states.spec.ts"
       ],
       "done": [
         "mobile-first applicant flow: intro, notice ack, email OTP, capture, processing, retry, outcome, expired/invalid/session-ended/offline states",
         "one-use token exchange then token removed from URL/history",
         "camera capability check with non-adverse fallback",
         "one-use 10-minute QR device handoff to the same session",
-        "alternative route shown on every step"
+        "alternative route shown on every step",
+        "delayed, outage, retry-limit, unreachable and offline screens; Back to <name>"
       ],
       "gap": "Capture is the DUMMY provider's synthetic panel; real supplier SDK not integrated. Notice wording is a placeholder pending controller approval. CSP still allows inline scripts (Next.js bootstrap); move to nonces before pilot. Design review with 5 applicants not done."
     },
@@ -154,31 +168,36 @@
       "evidence": [
         "tests/test_at15_contact.py"
       ],
-      "gap": "Email via DummyMessenger only; no messaging supplier; phone disabled."
+      "gap": "SES mailer written and tested against a fake client, including failure; no verified sender exists. Phone disabled."
     },
     "M03-T04": {
       "status": "in_progress",
       "evidence": [
         "apps/web/e2e/applicant.spec.ts (8 tests: 390px and 320px, keyboard-only activation, focus moves to step heading, live-region announcements, axe WCAG 2.0/2.1/2.2 A/AA scan at each step, camera denied, invalid link, refresh)",
-        "docs/compliance/accessibility-test-pack.md (manual AT test pack)"
+        "docs/compliance/accessibility-test-pack.md (manual AT test pack)",
+        "apps/web/e2e/states.spec.ts (every applicant screen at 390 and 320 px, at 100% and 200% text size; 1280 px window at 200% zoom)"
       ],
-      "gap": "Automated checks only. Real screen-reader (VoiceOver/TalkBack), iOS Safari, Android Chrome, low-memory Android and 200% zoom manual tests not run."
+      "gap": "Automated checks only. Real screen readers, iOS Safari, Android Chrome and a low-memory Android phone not tested."
     },
     "M04-T01": {
       "status": "in_progress",
       "done": [
         "adapter contract",
         "DummyProvider (MOCK)",
-        "authenticated callbacks + authoritative fetch"
+        "authenticated callbacks + authoritative fetch",
+        "collects a submitted check after a supplier outage without a new capture (IMP-26)",
+        "providers/didit.py: adapter SKELETON from public documentation, hand-written fixtures, NOT CONNECTED (IMP-30)"
       ],
-      "gap": "No real supplier adapter (blocked on M01)."
+      "gap": "No real supplier connected (blocked on M01)."
     },
     "M04-T02": {
       "status": "implemented",
       "evidence": [
         "services/api/src/vv/domain/policy.py",
         "tests/test_units.py",
-        "tests/test_flow.py::test_frozen_policy_version_and_reproducible_trace"
+        "tests/test_flow.py::test_frozen_policy_version_and_reproducible_trace",
+        "services/api/config/policies/adult_identity.v1.json",
+        "services/api/src/vv/domain/expectations.py"
       ]
     },
     "M04-T03": {
@@ -267,7 +286,8 @@
       "evidence": [
         "vitalos-technologies/workforce#401 merged 2026-11-10 15:01 UTC (T081, ADR-022 accepted)",
         "Workforce P4 independent verifier: PASS on cdc55df",
-        "packages/verify-client"
+        "packages/verify-client",
+        "packages/verify-client 0.2.0: entry point for Workers; Node entry point unchanged"
       ],
       "follow_ups": "vitalos-technologies/workforce#404 merged 2026-11-10 (Verify call outside DB transaction, hosted-link origin check, ADR status)",
       "gap": "Owner sets VERIFY_* secrets (incl. optional VERIFY_HOSTED_ORIGIN) and registers the Workforce webhook in Verify; Workforce portal UI not built; AT-13 end-to-end against live Verify pending deployment."

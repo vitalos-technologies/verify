@@ -11,7 +11,7 @@ Tick each box here when done, or tell any agent and it will.
 - [ ] GitHub → `vitalos-technologies/verify` → **Settings → General → Default branch** → switch to `main` → **Update**.
 - [ ] **Settings → Branches → Add branch ruleset** (or **Add classic branch protection rule**), target `main`:
   - Require a pull request before merging; required approvals **1**; dismiss stale approvals when new commits are pushed.
-  - Require status checks to pass: `spec-pack`, `api`, `web-e2e`, `verify-client`, `terraform`.
+  - Require status checks to pass: `spec-pack`, `api`, `web-e2e`, `verify-client`, `terraform`, and `images` once the branch `claude/verify-mvp` is merged.
   - Require conversation resolution before merging.
   - Block force pushes; restrict deletions.
   - Leave "Do not allow bypassing" off, so you can still merge as admin in an emergency.
@@ -29,7 +29,7 @@ Follow `docs/infrastructure/aws-setup.md` §0–§7 in order. Summary:
 - [ ] §4 IAM Identity Center: your day-to-day sign-in.
 - [ ] §5 Budgets: set the monthly limit to the USD equivalent of £750 with alerts at 50/80/100%, plus the CloudTrail organisation trail.
 - [ ] §6 Terraform state bucket and GitHub OIDC role per account, then set the two repository variables.
-- [ ] Tell an agent the three account IDs (not secret). Do not apply `infra/terraform/envs/*` yet; see §8 of that file.
+- [ ] Tell an agent the three account IDs (not secret). An agent then prepares the first plan for you to read; the order of the first start is in `infra/terraform/README.md`.
 
 ## 3. Amazon SES sender domain, needs AWS and DNS access
 
@@ -63,7 +63,7 @@ Do this once the console host name is chosen (e.g. `staging.verify.vitalos.co.uk
 ## 7. Buyer interviews and supplier RFIs, you send
 
 - [ ] Interviews: invitation drafts are in `docs/commercial/interview-kit.md` §1a. Aim for 10, at least 3 operational reviewers. Notes stay private; use interview IDs in shared summaries.
-- [ ] RFIs: `docs/procurement/rfi-email-drafts.md`, one email per supplier, from your mailbox. Fill your contact line and each supplier's contact first.
+- [ ] Supplier choice: refreshed on 31 Dec 2026; the current recommendation and a ready email are on Pulse. The older RFI drafts stay in `docs/procurement/rfi-email-drafts.md`: one email per supplier, from your mailbox. Fill your contact line and each supplier's contact first.
 - [ ] Supplier agreement: send `docs/procurement/supplier-agreement-draft.md` to a solicitor for review before anyone signs (you pay).
 
 ## 8. Workforce: Verify secrets and webhook

@@ -6,9 +6,9 @@ repo: vitalos-technologies/verify
 visibility: public
 stage: In build
 health: amber
-progress: 38
-updated: 2026-12-03
-updated_by: session_014KmrfhRyfdteGacqAV7Cdz (engineering); owner approvals of 3 Dec worked through
+progress: 46
+updated: 2026-12-31
+updated_by: session_01LvRH7vvo3UbRGLcamfnpEG; pilot MVP build
 ---
 
 # Vitalos Verify: status
@@ -17,13 +17,13 @@ updated_by: session_014KmrfhRyfdteGacqAV7Cdz (engineering); owner approvals of 3
 Vitalos Verify is a multi-tenant identity-verification platform, sold on its own and used by Vitalos Workforce through the same public API. It is a pre-pilot prototype on synthetic data: tenancy, applicant journey, review console, deletion, sealed evidence and a usage ledger exist, the only provider is a mock, and nothing is deployed.
 
 ## Now
-- Owner approved all open owner items on 3 Dec 2026. Pilot cost cap approved (M00-T04 closed). Everything around the owner's steps is prepared; the ordered list is docs/owner-actions.md.
-- main branch created; owner switches the default branch and enables protection.
+- The parts of the pilot that need no contract, payment or real data are built and tested on synthetic data: date-of-birth and minimum-age checks, return address, fresh links, polling, a client for Workers, the remaining applicant screens, container images and deployment wiring.
+- Work is on branch `claude/verify-mvp`. No pull request is open for it.
 
 ## Next
-- Engineering: tombstone bucket module and ECS task secret wiring before the first staging apply; SES mailer
-- Build the real supplier adapter once sandbox access exists
-- Manual accessibility testing on real devices and screen readers
+- Owner: supplier choice, then AWS. Everything else follows from these two.
+- Engineering, after the supplier signs: replace the adapter skeleton's hand-written fixtures with sandbox answers and connect it.
+- Manual accessibility tests on real devices and screen readers.
 - Other follow-ups: tracked privately on Pulse.
 
 ## Needs Temitope

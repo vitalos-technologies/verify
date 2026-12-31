@@ -1,5 +1,7 @@
 # Identity supplier scorecard — desk research
 
+> **Refreshed 31 December 2026: the recommendation in section 3 is superseded.** Terms, prices and test evidence were checked again on public pages, and more suppliers were compared. The owner has the new recommendation privately. No supplier has been contacted.
+
 | Field | Value |
 |---|---|
 | Status | **Desk research from public web pages only, checked 10 Nov 2026. Not supplier-confirmed.** No supplier has been contacted. Scores are provisional and must be re-scored from RFI answers, sandbox tests and contract terms. |

@@ -15,19 +15,20 @@ Multi-tenant identity-verification platform (pre-pilot prototype).
 | Tenancy, roles, scoped API keys, revocation; OIDC + PKCE sign-in with MFA and step-up | VV-001, VV-002 | Implemented (fake IdP in tests; IdP not chosen) |
 | PostgreSQL isolation: composite keys, row-level security, non-owner runtime roles | VV-001 | Implemented |
 | Sessions: idempotent create, expiry, one-use link, QR device handoff | VV-003 | Implemented |
+| Expected date of birth, minimum age, return address, fresh links, polling ([guide](docs/integration-guide.md)) | VV-003, VV-005 | Implemented (synthetic) |
 | Coverage matrix (real entries disabled), 422 before capture/charge | VV-023 | Implemented |
 | Applicant web journey + accessibility tests | VV-004 | Implemented (dummy capture; manual device/screen-reader tests outstanding) |
 | Email contact codes with abuse and spend limits | VV-015 | Implemented (dummy messenger) |
-| Provider adapter, authenticated callbacks, authoritative fetch | VV-005, VV-006 | Dummy provider only |
+| Provider adapter, authenticated callbacks, authoritative fetch | VV-005, VV-006 | Dummy provider only; one unconnected adapter skeleton |
 | Versioned policies, fixture replay, decision traces | VV-007 | Implemented |
 | Review queue, leases, second review, appeals; console UI | VV-008 | Implemented |
 | Deletion lifecycle, legal holds, tombstone replay | VV-009 | Implemented (backup expiry is a tracked clock) |
-| Sealed evidence, purpose-bound reveal receipts, minimal exports | VV-010, VV-024 | Implemented (local store; S3 adapter pending) |
+| Sealed evidence, purpose-bound reveal receipts, minimal exports | VV-010, VV-024 | Implemented (local store; S3 store tested against a fake) |
 | Signed webhooks, retries, replay, SSRF protection | VV-011 | Implemented |
 | Usage ledger, credits, invoices, supplier reconciliation | VV-012 | Implemented (hypothesis prices) |
-| Workforce client (verification, tenant binding, ordering) | VV-013 | Client only; not wired into Workforce |
+| TypeScript client for Node and Workers | VV-013 | Client only |
 | Recovery exercise (isolated restore, tombstones, RTO) | VV-014 | Synthetic exercise; no production infra |
-| Terraform baseline (staging) | M02-T04 | Code + CI validation; never applied |
+| Terraform (staging) and container images | M02-T04 | Validated and built; never applied or published |
 
 ## Run locally
 
