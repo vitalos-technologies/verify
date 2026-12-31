@@ -51,6 +51,13 @@ CONSOLE_COOKIE = "vv_console"
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    @field_validator("*", mode="before")
+    @classmethod
+    def _no_nul(cls, value: Any) -> Any:  # PostgreSQL text cannot hold it
+        if any(isinstance(v, str) and "\x00" in v for v in (value if isinstance(value, list) else [value])):
+            raise ValueError("not allowed")
+        return value
+
 
 class CreateSession(Strict):
     external_reference: str = Field(max_length=128, min_length=1)
@@ -230,7 +237,10 @@ def create_app(settings: Settings | None = None, *, resolver: webhooks.Resolver 
     async def request_context(request: Request, call_next):
         request.state.request_id = new_id("req")
         started = time.monotonic()
-        response = await call_next(request)
+        if "\x00" in request.url.path or "%00" in request.url.query:
+            response = JSONResponse(error_body(request, "invalid_request", "Invalid address."), status_code=400)
+        else:
+            response = await call_next(request)
         for name, value in getattr(request.state, "rate_headers", {}).items():
             response.headers[name] = value
         response.headers["X-Request-Id"] = request.state.request_id

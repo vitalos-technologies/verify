@@ -22,7 +22,9 @@ ADDRESS = "canary.ses@synthetic.example"
 def staging(monkeypatch):
     for name in ("VV_APP_DSN", "VV_WORKER_DSN", "VV_OWNER_DSN", "VV_DUMMY_PROVIDER_SECRET", "VV_EVIDENCE_BUCKET"):
         monkeypatch.delenv(name, raising=False)
-    for name, value in {"VV_ENV": "staging", "VV_DATA_KEY": KEY, "VV_HMAC_PEPPER": KEY}.items():
+    for name, value in {"VV_ENV": "staging", "VV_DATA_KEY": KEY, "VV_HMAC_PEPPER": KEY,
+                        "VV_HOSTED_BASE_URL": "https://verify.example",
+                        "VV_CONSOLE_BASE_URL": "https://verify.example"}.items():
         monkeypatch.setenv(name, value)
     return monkeypatch
 
@@ -35,6 +37,21 @@ def test_each_process_starts_with_its_own_login_only(staging):
     staging.delenv("VV_WORKER_DSN")
     staging.setenv("VV_APP_DSN", APP_DSN)
     assert load_settings().app_dsn == APP_DSN
+
+
+def test_worker_does_not_borrow_the_api_login(staging):
+    staging.setenv("VV_APP_DSN", APP_DSN)
+    with pytest.raises(RuntimeError, match="VV_WORKER_DSN"):
+        load_settings(role="worker")
+
+
+@pytest.mark.parametrize("name", ["VV_HOSTED_BASE_URL", "VV_CONSOLE_BASE_URL"])
+def test_links_never_point_at_localhost(staging, name):
+    staging.setenv("VV_APP_DSN", APP_DSN)
+    for value in ("", "http://verify.example"):
+        staging.setenv(name, value)
+        with pytest.raises(RuntimeError, match=name):
+            load_settings()
 
 
 @pytest.mark.parametrize("missing", ["VV_DATA_KEY", "VV_HMAC_PEPPER"])

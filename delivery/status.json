@@ -361,6 +361,28 @@
         "low": "events TOCTOU closed; evidence links still reusable within their 5 minutes (accepted, audited)"
       },
       "tests_adopted": "tests/test_verifier2_*.py (30)"
+    },
+    "90c2fb0": {
+      "by": "separate verifier agent (third pass: pilot MVP changes)",
+      "result": "no double charge, tenant leak or date-of-birth leak found; 13 defects (1 high, 4 medium, 8 lower), one suspected deadlock",
+      "fixed_in": "next commit",
+      "defects": {
+        "V-1": "fixed: replaced link refused during the exchange race",
+        "V-2": "fixed: a sent capture is never resumed through a fresh link",
+        "V-3": "fixed: separate counters per kind of supplier trouble",
+        "V-4": "fixed: technical errors are asked again",
+        "V-5": "fixed: monthly cap ignores releases of earlier months (older defect)",
+        "V-6": "fixed: reviewer retry extends the deadline",
+        "V-7": "fixed: a new link ends earlier access",
+        "V-8": "fixed: Retry-After on the monthly cap",
+        "V-9": "fixed: deletion erases stored idempotent answers",
+        "V-10": "fixed: NUL characters refused with 400",
+        "V-11": "fixed: refused mails are limited",
+        "V-12": "fixed: events of superseded attempts ignored before fetching (older defect)",
+        "V-13": "fixed: start refused without https addresses or the worker's own login",
+        "deadlock": "lock order made uniform; not reproduced before or after"
+      },
+      "tests_adopted": "tests/test_verifier3.py"
     }
   },
   "owner_decisions": {

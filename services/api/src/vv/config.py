@@ -66,16 +66,23 @@ def _evidence_dir(environment: str) -> Path:
 
 
 def load_settings(role: str = "app") -> Settings:
-    """role "worker" needs only VV_WORKER_DSN, so the worker never holds the API's database login (and vice versa)."""
+    """role "worker" needs only VV_WORKER_DSN, so the worker never holds the API's database login (and vice versa).
+    role "tool" is for operator commands, which serve no pages."""
     environment = _env("VV_ENV", "development")
     if environment not in ENVIRONMENTS:
         raise RuntimeError(f"VV_ENV must be one of {sorted(ENVIRONMENTS)}")
     app_dsn = _env("VV_APP_DSN")
     worker_dsn = _env("VV_WORKER_DSN", app_dsn)
     if role == "worker":
+        if environment not in _NON_PROD and not _env("VV_WORKER_DSN"):
+            raise RuntimeError("VV_WORKER_DSN is required")
         app_dsn = app_dsn or worker_dsn
     if not app_dsn:
         raise RuntimeError(f"VV_{role.upper()}_DSN is required")
+    if role == "app" and environment not in _NON_PROD:
+        for name in ("VV_HOSTED_BASE_URL", "VV_CONSOLE_BASE_URL"):
+            if not (_env(name) or "").startswith("https://"):
+                raise RuntimeError(f"{name} must be an https address outside development/test")
     # Fixed, clearly-labelled development keys. Never valid outside development/test/ci.
     return Settings(
         environment=environment,

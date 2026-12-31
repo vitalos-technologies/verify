@@ -7,9 +7,9 @@ surface: cloud
 agent: claude-code
 branch: claude/verify-mvp
 title: Complete the pilot MVP: age and date-of-birth checks, return address, fresh links, polling, client, remaining states
-status: active
+status: done
 started: 2026-12-31T08:39Z
-updated: 2026-12-31T09:05Z
+updated: 2026-12-31T09:13Z
 prs:
 ---
 
@@ -17,9 +17,10 @@ prs:
 Complete the pilot MVP: age and date-of-birth checks, return address, fresh links, polling, client, remaining states
 
 ## Next
-- Remaining pilot items: deployment settings in Terraform, supplier adapter skeleton, owner list
 
 ## Needs Temitope
+- Choose the supplier and send the prepared email (Pulse note of 31 Dec 2026)
+- AWS accounts, then sender address and Google sign-in client (docs/owner-actions.md)
 
 ## Blockers
 
@@ -27,3 +28,5 @@ Complete the pilot MVP: age and date-of-birth checks, return address, fresh link
 - 2026-12-31 08:39Z: Started: Complete the pilot MVP: age and date-of-birth checks, return address, fresh links, polling, client, remaining states
 - 2026-12-31 08:57Z: Date-of-birth and minimum-age checks, return address, fresh links, polling and the Worker client built and tested on synthetic data
 - 2026-12-31 09:05Z: Deployment wiring, container images and an unconnected supplier adapter skeleton done; independent review running
+- 2026-12-31 09:13Z: Independent review: 13 findings, all fixed with tests; full suites pass
+- 2026-12-31 09:13Z: Status done: Pilot MVP parts that need nobody are built, reviewed and pushed on claude/verify-mvp; the rest waits for the Owner

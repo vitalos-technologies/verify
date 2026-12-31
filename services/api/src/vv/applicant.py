@@ -27,6 +27,7 @@ ACTIVE_FOR_CAPTURE = {"created", "in_progress", "action_required"}
 # Contact abuse controls (AT-15). Planning values; tune from measured abuse data.
 OTP_TTL_SECONDS = 600
 OTP_MAX_FAILED = 5
+UNSENT_PER_15_MIN = 5  # tries that the mail service refused; they cost the applicant nothing, but are not endless
 SESSION_SENDS_PER_15_MIN = 3
 SESSION_SENDS_TOTAL = 5
 DESTINATION_SENDS_PER_DAY = 5
@@ -54,7 +55,9 @@ def exchange_token(db: Database, token: str, ttl_seconds: int) -> tuple[str, App
         ).fetchone()
         valid = conn.execute("SELECT %s::timestamptz > now() AND %s::timestamptz > now() AS ok",
                              (s["hosted_token_expires_at"], s["expires_at"])).fetchone()["ok"]
-        if s["hosted_token_used_at"] is not None or not valid or s["state"] not in ACTIVE_FOR_CAPTURE:
+        # The link may have been replaced between the lookup and the lock: only the current one counts.
+        current = crypto.constant_time_equal(s["hosted_token_hash"] or "", crypto.token_hash(token))
+        if not current or s["hosted_token_used_at"] is not None or not valid or s["state"] not in ACTIVE_FOR_CAPTURE:
             raise LINK_INVALID
         conn.execute("UPDATE sessions SET hosted_token_used_at = now() WHERE tenant_id = %s AND id = %s",
                      (s["tenant_id"], s["id"]))
@@ -281,6 +284,12 @@ def send_contact_code(db: Database, ctx: ApplicantContext, pepper: bytes, messen
         raise ApiError(422, "channel_unsupported", "Phone verification is not enabled (no messaging supplier).")
     dest = normalise_destination(channel, destination)
     dest_hash = crypto.keyed_hash(pepper, "destination", ctx.tenant_id, channel, dest)
+    unsent = f"unsent:{ctx.session_id}"
+    with db.system_tx() as conn:
+        failed = conn.execute("SELECT coalesce(sum(count), 0) AS n FROM rate_limit_windows WHERE bucket = %s AND "
+                              "window_start > now() - interval '15 minutes'", (unsent,)).fetchone()["n"]
+    if failed >= UNSENT_PER_15_MIN:
+        raise TOO_MANY
     with db.tenant_tx(ctx.tenant_id) as conn:
         s = get_session(conn, ctx.tenant_id, ctx.session_id, for_update=True)  # serialises concurrent sends
         if s["state"] not in ACTIVE_FOR_CAPTURE:
@@ -320,6 +329,10 @@ def send_contact_code(db: Database, ctx: ApplicantContext, pepper: bytes, messen
             messenger.send_code(conn, channel, dest_hash, code, dest)
         except MessageNotSent as exc:  # rolls back: no challenge, no cost, no used-up try
             log("message.not_sent", session_id=ctx.session_id, error_type=str(exc))
+            with db.system_tx() as other:  # its own transaction: this count must survive the rollback
+                other.execute("INSERT INTO rate_limit_windows (bucket, window_start, count) VALUES (%s, "
+                              "date_trunc('minute', now()), 1) ON CONFLICT (bucket, window_start) DO UPDATE SET "
+                              "count = rate_limit_windows.count + 1", (unsent,))
             raise ApiError(503, "messaging_unavailable", "The code could not be sent. Please try again in a few "
                            "minutes.") from None
     return GENERIC_SENT

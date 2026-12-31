@@ -41,6 +41,7 @@ STATE_EVENTS = {
 USE_CASE = "workforce_onboarding"
 MAX_OPEN_DAYS = 14  # a verification never stays open longer than this, however many fresh links it gets
 MAX_LINKS = 10
+RETRY_WINDOW_HOURS = 72  # a reviewer who asks for another try gives the applicant this long
 
 
 # ------------------------------------------------------------------ audit / outbox
@@ -88,9 +89,11 @@ def run_idempotent(conn, data_key: bytes, tenant_id: str, operation: str, key: s
             raise conflict("idempotency_in_progress", "The original request is still being processed.")
         return row["response_status"], json.loads(crypto.unseal(data_key, bytes(row["response_sealed"]), aad))
     status, response = fn(conn)
-    conn.execute("UPDATE idempotency_keys SET response_status = %s, response_sealed = %s "
+    resource = (response.get("session") or response).get("id")
+    conn.execute("UPDATE idempotency_keys SET response_status = %s, response_sealed = %s, resource_id = %s "
                  "WHERE tenant_id = %s AND operation = %s AND key = %s",
-                 (status, crypto.seal(data_key, json.dumps(response).encode(), aad), tenant_id, operation, key))
+                 (status, crypto.seal(data_key, json.dumps(response).encode(), aad), resource, tenant_id, operation,
+                  key))
     return status, response
 
 
@@ -238,20 +241,33 @@ def session_view(conn, session: dict) -> dict:
     }
 
 
+def erase_stored_answers(conn, tenant_id: str, session_ids: list[str]) -> None:
+    """Stored idempotent answers repeat the customer's reference and the link. After a deletion a replay gets 409."""
+    conn.execute("UPDATE idempotency_keys SET request_digest = 'erased', response_sealed = NULL, response_status = "
+                 "NULL WHERE tenant_id = %s AND resource_id = ANY(%s)", (tenant_id, session_ids))
+
+
+def _lock_cap(conn, tenant_id: str) -> None:
+    """Taken before any row lock on a subject or session, so that create, link and deletion cannot deadlock."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext('vv_reserve:' || %s))", (tenant_id,))
+
+
 def _check_open_for_new_work(conn, tenant_id: str) -> None:
     """Billing status and monthly cap. Serialises reservations so concurrent requests cannot exceed the cap."""
     tenant = conn.execute("SELECT * FROM tenants WHERE id = %s", (tenant_id,)).fetchone()
     if tenant["status"] != "active":
         raise ApiError(403, "billing_hold" if tenant["status"] == "billing_hold" else "tenant_inactive",
                        "New verifications are paused for this organisation.")
-    conn.execute("SELECT pg_advisory_xact_lock(hashtext('vv_reserve:' || %s))", (tenant_id,))
-    used = conn.execute(
-        "SELECT coalesce(sum(CASE charge_type WHEN 'reservation' THEN 1 WHEN 'reservation_release' THEN -1 "
-        "ELSE 0 END), 0) AS n FROM usage_events WHERE tenant_id = %s AND created_at >= date_trunc('month', now())",
-        (tenant_id,)).fetchone()["n"]
-    if used >= tenant["monthly_session_cap"]:
+    _lock_cap(conn, tenant_id)
+    # This month's reservations that were not released. A release of last month's reservation gives no extra room.
+    row = conn.execute(
+        "SELECT count(*) AS n, ceil(extract(epoch FROM date_trunc('month', now()) + interval '1 month' - now()))::int "
+        "AS reset FROM usage_events r WHERE r.tenant_id = %s AND r.charge_type = 'reservation' AND r.created_at >= "
+        "date_trunc('month', now()) AND NOT EXISTS (SELECT 1 FROM usage_events x WHERE x.tenant_id = r.tenant_id AND "
+        "x.ledger_key = 'release:' || substr(r.ledger_key, 9))", (tenant_id,)).fetchone()
+    if row["n"] >= tenant["monthly_session_cap"]:
         raise ApiError(429, "quota.monthly_cap_reached", "The monthly verification cap for this organisation has been "
-                       "reached. Existing verifications are unaffected.")
+                       "reached. Existing verifications are unaffected.", {"Retry-After": str(max(1, row["reset"]))})
 
 
 def _reserve(conn, tenant_id: str, session_id: str, amount_minor: int, reopened: int = 0) -> None:
@@ -369,6 +385,7 @@ def _reopen_state(conn, session: dict) -> str:
 def create_link(conn, *, tenant_id: str, actor_id: str, session_id: str, hosted_base_url: str, hosted_ttl: int,
                 request_id: str) -> tuple[int, dict]:
     """A fresh one-use link for the same verification. The old link stops working; nothing new is charged."""
+    _lock_cap(conn, tenant_id)
     s = get_session(conn, tenant_id, session_id, for_update=True)
     if s["state"] not in ("created", "in_progress", "action_required", "expired"):
         raise conflict("link_not_available", "This verification is not waiting for the applicant.")
@@ -387,6 +404,10 @@ def create_link(conn, *, tenant_id: str, actor_id: str, session_id: str, hosted_
         s = transition(conn, s, target, emit_event=False, extra_sets=", reopened_count = reopened_count + 1")
         _reserve(conn, tenant_id, session_id, price, s["reopened_count"])
         emit(conn, tenant_id, "verification.reopened", session_id, s["version"], {"state": target, "reason_codes": []})
+    # Whoever opened an earlier link loses access: it may have reached the wrong person.
+    for table in ("applicant_sessions", "applicant_handoffs"):
+        conn.execute(f"UPDATE {table} SET expires_at = least(expires_at, now()) WHERE tenant_id = %s "  # noqa: S608
+                     "AND session_id = %s", (tenant_id, session_id))
     token = crypto.random_token(32)
     s = conn.execute(
         "UPDATE sessions SET hosted_token_hash = %s, hosted_token_used_at = NULL, links_created = links_created + 1, "
@@ -505,6 +526,10 @@ def record_review_decision(conn, *, tenant_id: str, session_id: str, actor_id: s
         raise conflict("revision.stale", "The verification changed since you loaded it; reload and retry.")
     if session["state"] != "review_required":
         raise conflict("not_reviewable", "This verification is not awaiting review.")
+    if body["outcome"] == "action_required" and conn.execute(
+            "SELECT %s < now() - make_interval(days => %s) AS old",
+            (session["created_at"], MAX_OPEN_DAYS)).fetchone()["old"]:
+        raise conflict("retry_window_over", "This verification is too old for another try. Create a new one.")
     checks = latest_checks(conn, tenant_id, session_id)
     check_ids = {c["id"] for c in checks}
     if not set(body["evidence_ids"]) <= check_ids:
@@ -532,7 +557,9 @@ def record_review_decision(conn, *, tenant_id: str, session_id: str, actor_id: s
                                 "actor_kind": actor_kind, "second_reviewer": second_reviewer,
                                 "reviewer_reference": body.get("reviewer_reference")}}),
          revision - 1 if revision > 1 else None))
-    session = transition(conn, session, body["outcome"], reason_codes)
+    extend = (f", expires_at = greatest(expires_at, least(now() + interval '{RETRY_WINDOW_HOURS} hours', "
+              f"created_at + interval '{MAX_OPEN_DAYS} days'))") if body["outcome"] == "action_required" else ""
+    session = transition(conn, session, body["outcome"], reason_codes, extra_sets=extend)
     conn.execute("UPDATE reviews SET status = 'closed', closed_at = now(), lock_version = lock_version + 1 "
                  "WHERE tenant_id = %s AND session_id = %s AND status <> 'closed'", (tenant_id, session_id))
     audit(conn, tenant_id, actor_kind, actor_id, "decision.record", "session", session_id,

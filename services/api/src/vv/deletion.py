@@ -21,7 +21,7 @@ from vv.errors import ApiError, conflict, not_found
 from vv.ids import new_id
 from vv.log import log
 from vv.providers.base import ProviderAdapter, ProviderUnavailable
-from vv.service import audit, emit, transition
+from vv.service import audit, emit, erase_stored_answers, transition
 
 BACKUP_RETENTION_DAYS = 35  # owner-approved (10 Nov 2026); must match the real backup policy once provisioned
 SUPPLIER_MAX_ATTEMPTS = 5
@@ -137,6 +137,7 @@ def _redact_primary(conn, tenant_id: str, subject_id: str, session_ids: list[str
         from vv.evidence import delete_for_sessions
         delete_for_sessions(conn, store, tenant_id, ids)
     expected_dates.erase(conn, tenant_id, ids)
+    erase_stored_answers(conn, tenant_id, ids)
     conn.execute("UPDATE subjects SET external_reference = 'deleted:' || id, deleted_at = coalesce(deleted_at, now()) "
                  "WHERE tenant_id = %s AND id = %s", (tenant_id, subject_id))
     conn.execute("UPDATE sessions SET external_reference = 'deleted' WHERE tenant_id = %s AND id = ANY(%s)",

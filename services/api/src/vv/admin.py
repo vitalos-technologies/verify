@@ -179,7 +179,7 @@ def main() -> None:
         set_runtime_logins(dsn, os.environ["VV_APP_DSN"], os.environ["VV_WORKER_DSN"])
         print(json.dumps({"applied": applied, "runtime_logins": "set"}))
     elif args.cmd == "dev-roles":
-        if load_settings().is_non_production is False:
+        if load_settings(role="tool").is_non_production is False:
             raise SystemExit("dev-roles is only available in development/test/ci")
         set_runtime_passwords(dsn, args.app_password, args.worker_password)
         print(json.dumps({"status": "ok"}))
@@ -187,7 +187,7 @@ def main() -> None:
         from vv.deletion import replay_tombstones
         from vv.evidence import make_store
         from vv.tombstones import make_log
-        s = load_settings()
+        s = load_settings(role="tool")
         print(json.dumps({"replayed": replay_tombstones(dsn, make_store(s), make_log(s))}))
     elif args.cmd == "recovery-exercise":
         from pathlib import Path
@@ -195,7 +195,7 @@ def main() -> None:
         from vv.evidence import make_store
         from vv.recovery import run_exercise
         from vv.tombstones import make_log
-        s = load_settings()
+        s = load_settings(role="tool")
         report = run_exercise(dsn, make_store(s), log=make_log(s))
         out = Path(args.report_dir)
         out.mkdir(parents=True, exist_ok=True)

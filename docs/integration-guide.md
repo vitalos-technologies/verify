@@ -73,13 +73,14 @@ The answer is `201`:
 | `processing` | Being checked | 5 s |
 | `action_required` | The person must try again; offer a fresh link (section 4) | 30 s |
 | `review_required` | A person must decide | 5 min |
-| `error` | The supplier does not answer. Not a failed check; collected later by itself | 5 min |
+| `error` | The supplier does not answer, or had a technical problem. Not a failed check. It is asked again every 15 minutes until `expires_at` | 5 min |
 | `approved`, `declined` | Decided; `decision` says how and why | stop |
 | `expired`, `cancelled` | Not decided | stop |
 
 - Return visit: when the person comes back to your address, ask the API. The address says nothing about the result.
 - `revision` rises with every change of state.
 - Limit: 600 requests a minute per key. Every answer has `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds). Above the limit: `429` with `Retry-After` in seconds.
+- Creating a verification also counts against a monthly cap. When it is reached: `429` with the code `quota.monthly_cap_reached`, and `Retry-After` until the next month.
 
 ### The two extra checks
 
@@ -99,7 +100,7 @@ Idempotency-Key: <new key>
 201 {"session": {…}, "hosted_url": "https://…"}
 ```
 
-For `created`, `in_progress`, `action_required` and most `expired` verifications. The old link stops working. A verification is charged at most once.
+For `created`, `in_progress`, `action_required` and most `expired` verifications. The old link stops working, and a page that was opened with it asks for the new one. A verification is charged at most once.
 
 | 409 code | What to do |
 |---|---|
@@ -122,7 +123,7 @@ In development the capture page offers these outcomes. The synthetic document al
 | `under_18` | `review_required`, `age.below_minimum` and `date_of_birth.mismatch` |
 | `date_of_birth_unreadable` | `review_required`, both not known |
 | `face_no_match`, `liveness_inconclusive`, `liveness_fail`, `liveness_attack`, `authenticity_failed`, `liveness_missing` | `review_required` |
-| `provider_error` | `error` |
+| `provider_error` | `error`, and it stays there: the mock never recovers |
 | `provider_outage` | `processing` for about 13 minutes, then `error` |
 | No capture before `expires_at` (72 hours) | `expired` |
 
